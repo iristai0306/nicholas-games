@@ -463,6 +463,36 @@
   .pCard .price.no{color:#ff7f8f}
   .shopFoot{margin-top:10px;font-size:11px;color:#7f9dbb;text-align:center;line-height:1.45}
 
+  /* ---------- profile ---------- */
+  .chip{background:rgba(12,22,38,.86);border:1px solid rgba(120,190,255,.3);border-radius:11px;
+    padding:5px 11px 5px 5px;font-size:11px;font-weight:900;letter-spacing:1.2px;color:#eaf2ff;
+    display:flex;align-items:center;gap:7px;backdrop-filter:blur(7px);cursor:pointer;
+    font-family:inherit;max-width:132px}
+  .chip span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chip:active{transform:scale(.95)}
+  .avatar{width:26px;height:26px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+    font-size:13px;font-weight:900;color:#06121f;background:linear-gradient(160deg,#8fe6ff,#3aa9ff);
+    box-shadow:0 2px 10px rgba(95,200,255,.4);flex:0 0 auto}
+  .edgeTab .avatar{width:22px;height:22px;font-size:11px;margin-right:9px;border-radius:7px}
+  .panel.prof{max-width:460px;text-align:left;padding:18px 18px 16px}
+  .profTop{display:flex;align-items:center;gap:12px;margin-bottom:13px}
+  .profTop .avatar{width:52px;height:52px;font-size:23px;border-radius:16px}
+  .profId{flex:1 1 auto;min-width:0}
+  .profName{margin:0;font-size:21px;font-weight:900;letter-spacing:.8px;color:#eaf2ff;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .profRank{font-size:10px;font-weight:900;letter-spacing:2.2px;color:#8fe6ff;margin-top:3px}
+  .rename{background:rgba(18,32,52,.9);border:1px solid rgba(120,190,255,.32);border-radius:9px;
+    color:#dbeaff;font-family:inherit;font-size:11px;font-weight:800;padding:8px 11px;cursor:pointer;flex:0 0 auto}
+  .rename:active{transform:scale(.95)}
+  .profGrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .tile{background:rgba(15,28,46,.75);border:1px solid rgba(120,190,255,.16);border-radius:11px;
+    padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+  .tile i{font-style:normal;font-size:9px;font-weight:900;letter-spacing:1.3px;color:#7fa6c8}
+  .tile b{font-size:15px;font-weight:900;color:#eaf2ff;letter-spacing:.4px}
+  .tile.gold b{color:#ffd451}
+  .tile.blep b{color:#8fe6ff}
+  .tile.best b{color:#b6ff8a}
+  .profFoot{margin-top:11px;font-size:10.5px;color:#6f93b8;text-align:center;line-height:1.5}
   /* narrow / portrait phone: keep the HUD on one line */
   @media (max-width:480px){
     #hud{padding:6px 7px;gap:6px}
@@ -521,6 +551,7 @@
     <div class="pill blep"><i class="blepDot"></i><b id="blep">0</b></div>
   </div>
   <div id="rightTop">
+    <button class="chip" id="profChip" type="button" title="Profile"><span class="avatar" id="profChipAv">P</span><span id="profChipName">PLEBO</span></button>
     <button class="btn" id="packBtn">PACK</button>
     <button class="btn" id="autoBtn">AUTO</button>
     <button class="btn" id="spdBtn">1x</button>
@@ -562,6 +593,7 @@
       <button class="edgeTab play" id="startBtn">PLAY</button>
       <button class="edgeTab s1" id="packBtn2" type="button">PACK</button>
       <button class="edgeTab s2" id="martBtn2" type="button">MART</button>
+      <button class="edgeTab" id="profBtn" type="button"><span class="avatar" id="profMenuAv">P</span>PROFILE</button>
       <button class="edgeTab s3" id="howBtn" type="button">HOW TO PLAY</button>
     </div>
     </div>
@@ -614,10 +646,36 @@
     <div class="tabs">
       <button class="tab on" data-tab="pack" type="button">PACK</button>
       <button class="tab" data-tab="mart" type="button">MART</button>
+      <button class="tab" id="tabProfile" type="button">PROFILE</button>
     </div>
     <div class="shopGrid" id="shopGrid"></div>
     <div class="shopFoot" id="shopFoot"></div>
     <button class="big alt" id="shopClose">CLOSE</button>
+  </div>
+</div>
+
+<div class="ov hide" id="ovProfile">
+  <div class="panel prof">
+    <div class="profTop">
+      <div class="avatar" id="profBigAv">P</div>
+      <div class="profId">
+        <h1 class="profName" id="profName">PLEBO</h1>
+        <div class="profRank" id="profRank">ROOKIE PLEB</div>
+      </div>
+      <button class="rename" id="profRename" type="button">RENAME</button>
+    </div>
+    <div class="profGrid">
+      <div class="tile best"><i>BEST WAVE</i><b id="profBest">0</b></div>
+      <div class="tile best"><i>BEST SCORE</i><b id="profBestScore">0</b></div>
+      <div class="tile"><i>RUNS PLAYED</i><b id="profPlays">0</b></div>
+      <div class="tile"><i>WAVES CLEARED</i><b id="profWaves">0</b></div>
+      <div class="tile"><i>PLEBS DEFEATED</i><b id="profKills">0</b></div>
+      <div class="tile"><i>BOSSES KILLED</i><b id="profBosses">0</b></div>
+      <div class="tile blep"><i>BLEP EARNED</i><b id="profBlep">0</b></div>
+      <div class="tile"><i>CORES SAVED</i><b id="profWins">0</b></div>
+    </div>
+    <div class="profFoot" id="profFoot"></div>
+    <button class="big alt" id="profClose">CLOSE</button>
   </div>
 </div>
 
@@ -728,8 +786,101 @@ function savePack(){
 
 function addBlep(n){
   PACK.blep += n;
+  if(n > 0) bumpProf("blepEarned", n);
   savePack();
   updateHUD();
+}
+
+// ---- PROFILE -------------------------------------------------
+// Local player card. No account, no network — stats live in localStorage.
+const PROF_KEY = "plebtd_profile_v1";
+const PROF = {
+  name: "PLEBO",
+  plays: 0,          // runs started
+  wavesCleared: 0,   // waves survived to the end
+  kills: 0,          // plebs killed (all types)
+  bosses: 0,         // boss plebs killed
+  blepEarned: 0,     // total Blep ever earned
+  wins: 0,           // 25-wave runs completed
+  bestScore: 0
+};
+
+function loadProf(){
+  try{
+    const raw = localStorage.getItem(PROF_KEY);
+    if(raw){
+      const j = JSON.parse(raw);
+      if(typeof j.name === "string" && j.name.trim()) PROF.name = j.name.trim().slice(0,14).toUpperCase();
+      ["plays","wavesCleared","kills","bosses","blepEarned","wins","bestScore"].forEach(k=>{
+        if(typeof j[k] === "number" && isFinite(j[k])) PROF[k] = Math.max(0, Math.floor(j[k]));
+      });
+    }
+  }catch(e){}
+}
+
+function saveProf(){
+  try{ localStorage.setItem(PROF_KEY, JSON.stringify(PROF)); }catch(e){}
+}
+
+function bumpProf(key, n){
+  PROF[key] = Math.max(0, (PROF[key] || 0) + n);
+  saveProf();
+}
+
+function profRank(){
+  const w = loadBest();
+  if(PROF.wins > 0) return "CORE GUARDIAN";
+  if(w >= 20) return "VETERAN PLEB";
+  if(w >= 12) return "BATTLE PLEB";
+  if(w >= 6) return "STEADY PLEB";
+  if(w >= 2) return "ROOKIE PLEB";
+  return "FRESH PLEB";
+}
+
+function profInitial(){ return (PROF.name || "P").charAt(0); }
+
+function syncProfChrome(){
+  const ini = profInitial();
+  ["profChipAv","profMenuAv","profBigAv"].forEach(id=>{
+    const el = document.getElementById(id);
+    if(el) el.textContent = ini;
+  });
+  const n1 = document.getElementById("profChipName");
+  if(n1) n1.textContent = PROF.name;
+}
+
+function openProfile(){
+  syncProfChrome();
+  document.getElementById("profName").textContent = PROF.name;
+  document.getElementById("profRank").textContent = profRank();
+  document.getElementById("profBest").textContent = loadBest();
+  document.getElementById("profBestScore").textContent = PROF.bestScore;
+  document.getElementById("profPlays").textContent = PROF.plays;
+  document.getElementById("profWaves").textContent = PROF.wavesCleared;
+  document.getElementById("profKills").textContent = PROF.kills;
+  document.getElementById("profBosses").textContent = PROF.bosses;
+  document.getElementById("profBlep").textContent = PROF.blepEarned;
+  document.getElementById("profWins").textContent = PROF.wins;
+  document.getElementById("profFoot").innerHTML =
+    `${PACK.owned.length}/${TOWER_ORDER.length} plebs unlocked · ${PACK.blep} Blep in the bank`;
+  document.getElementById("ovProfile").classList.remove("hide");
+}
+
+function closeProfile(){
+  document.getElementById("ovProfile").classList.add("hide");
+}
+
+function renameProf(){
+  let v = null;
+  try{ v = window.prompt("What should we call you?", PROF.name); }catch(e){ v = null; }
+  if(v === null) return;
+  v = String(v).trim().slice(0, 14).toUpperCase();
+  if(!v) return;
+  PROF.name = v;
+  saveProf();
+  syncProfChrome();
+  openProfile();
+  showTip("Profile name set to " + v, 1600);
 }
 
 // ---------------- enemy defs ----------------
@@ -1308,6 +1459,8 @@ function killEnemy(e){
   e.dead = true;
   G.gold += e.gold;
   G.score += e.gold * 10;
+  bumpProf("kills", 1);
+  if(e.type === "boss") bumpProf("bosses", 1);
   floatText(e.holder.position, "+" + e.gold, "#ffd451");
   burst(e.holder.position.x, 0.7, e.holder.position.z, 0xffb1c0, 14, 2.2);
   scene.remove(e.holder);
@@ -1462,6 +1615,7 @@ function updateWave(dt){
   } else if(enemies.length === 0){
     G.waveActive = false;
     G.autoT = 0;
+    bumpProf("wavesCleared", 1);
     const bonus = 30 + G.wave * 8;
     G.gold += bonus;
     G.score += bonus * 5;
@@ -2227,6 +2381,7 @@ function openShop(tab){
 
 function closeShop(){
   document.getElementById("ovShop").classList.add("hide");
+  document.getElementById("ovProfile").classList.add("hide");
   buildTray();
   if(G.selectedType && !isEquipped(G.selectedType)) setSelectedType(null);
   savePack();
@@ -2347,6 +2502,7 @@ function startGame(){
   G.autoPaused = false;
   G.endless = false; G.waveActive = false; G.spawnQueue = [];
   G.autoT = 0;
+  bumpProf("plays", 1);
   syncAutoUI();
   G.selectedType = null; G.selectedTower = null;
   clearPreview();
@@ -2364,6 +2520,7 @@ function startGame(){
 function gameOver(){
   G.over = true;
   G.running = false;
+  if(G.score > PROF.bestScore){ PROF.bestScore = G.score; saveProf(); }
   saveBest(G.wave);
   refreshBestPill();
   SFX.gameover();
@@ -2377,6 +2534,8 @@ function gameOver(){
 function winGame(){
   G.over = true;
   G.running = false;
+  if(G.score > PROF.bestScore){ PROF.bestScore = G.score; saveProf(); }
+  bumpProf("wins", 1);
   saveBest(25);
   refreshBestPill();
   SFX.waveClear();
@@ -2443,7 +2602,17 @@ function wireUI(){
   document.getElementById("packBtn2").addEventListener("click", ()=>{ SFX.unlock(); openShop("pack"); });
   document.getElementById("martBtn2").addEventListener("click", ()=>{ SFX.unlock(); openShop("mart"); });
   document.getElementById("shopClose").addEventListener("click", closeShop);
-  document.querySelectorAll("#ovShop .tab").forEach(t=>{
+
+  // ---- profile
+  document.getElementById("profChip").addEventListener("click", ()=>{ SFX.unlock(); openProfile(); });
+  document.getElementById("profBtn").addEventListener("click", ()=>{ SFX.unlock(); openProfile(); });
+  document.getElementById("profClose").addEventListener("click", closeProfile);
+  document.getElementById("profRename").addEventListener("click", ()=>{ SFX.unlock(); renameProf(); });
+  document.getElementById("tabProfile").addEventListener("click", ()=>{
+    SFX.unlock(); openProfile(); renderShop();
+  });
+
+  document.querySelectorAll("#ovShop .tab[data-tab]").forEach(t=>{
     t.addEventListener("click", ()=>{ PACK.tab = t.dataset.tab; renderShop(); });
   });
 
@@ -2514,6 +2683,9 @@ function wireUI(){
     if(e.key === "Escape" && !document.getElementById("ovShop").classList.contains("hide")){
       closeShop(); return;
     }
+    if(e.key === "Escape" && !document.getElementById("ovProfile").classList.contains("hide")){
+      closeProfile(); return;
+    }
     if(e.key === " "){ e.preventDefault(); if(G.running) startWave(); }
     const n = parseInt(e.key, 10);
     if(n >= 1 && n <= MAX_ARMY){
@@ -2533,6 +2705,8 @@ function wireUI(){
 function boot(){
   initThree();
   loadPack();
+  loadProf();
+  syncProfChrome();
   buildBoard();
   buildTray();
   renderRoster();
