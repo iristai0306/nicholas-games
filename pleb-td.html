@@ -474,17 +474,61 @@
     font-size:13px;font-weight:900;color:#06121f;background:linear-gradient(160deg,#8fe6ff,#3aa9ff);
     box-shadow:0 2px 10px rgba(95,200,255,.4);flex:0 0 auto}
   .edgeTab .avatar{width:22px;height:22px;font-size:11px;margin-right:9px;border-radius:7px}
-  .panel.prof{max-width:460px;text-align:left;padding:18px 18px 16px}
-  .profTop{display:flex;align-items:center;gap:12px;margin-bottom:13px}
-  .profTop .avatar{width:52px;height:52px;font-size:23px;border-radius:16px}
-  .profId{flex:1 1 auto;min-width:0}
-  .profName{margin:0;font-size:21px;font-weight:900;letter-spacing:.8px;color:#eaf2ff;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .profRank{font-size:10px;font-weight:900;letter-spacing:2.2px;color:#8fe6ff;margin-top:3px}
-  .rename{background:rgba(18,32,52,.9);border:1px solid rgba(120,190,255,.32);border-radius:9px;
-    color:#dbeaff;font-family:inherit;font-size:11px;font-weight:800;padding:8px 11px;cursor:pointer;flex:0 0 auto}
+  .panel.prof{max-width:470px;text-align:left;padding:0 0 16px;overflow:hidden}
+  .profHead{display:flex;align-items:center;gap:13px;padding:16px 16px 14px;
+    background:linear-gradient(135deg,#2b1f55 0%,#3a2350 45%,#101a30 100%);
+    border-bottom:1px solid rgba(180,140,255,.22);position:relative;overflow:hidden}
+  .profHead:after{content:"";position:absolute;right:-40px;top:-60px;width:180px;height:180px;border-radius:50%;
+    background:radial-gradient(circle,rgba(215,120,255,.35),transparent 70%);pointer-events:none}
+  .profBigAv{width:60px;height:60px;border-radius:18px;display:flex;align-items:center;justify-content:center;
+    font-size:26px;font-weight:900;color:#0a0f1e;flex:0 0 auto;position:relative;z-index:1;
+    background:linear-gradient(160deg,#e8b4ff,#a05cff);
+    box-shadow:0 6px 22px rgba(160,92,255,.55),inset 0 -3px 0 rgba(0,0,0,.18)}
+  .profId{flex:1 1 auto;min-width:0;position:relative;z-index:1}
+  .panel.prof .profName{margin:0;font-size:23px;font-weight:900;letter-spacing:.6px;color:#fff;line-height:1.15;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 10px rgba(0,0,0,.5)}
+  .profTag{font-size:10px;font-weight:900;letter-spacing:1.6px;color:#c9a8ff;margin-top:4px;opacity:.92}
+  .rename{background:rgba(255,255,255,.1);border:1px solid rgba(215,180,255,.4);border-radius:9px;
+    color:#f0e3ff;font-family:inherit;font-size:10.5px;font-weight:900;letter-spacing:.8px;
+    padding:8px 10px;cursor:pointer;flex:0 0 auto;position:relative;z-index:1}
   .rename:active{transform:scale(.95)}
-  .profGrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+
+  .profRankCard{display:flex;align-items:center;gap:11px;margin:13px 16px 0;padding:10px 12px;
+    background:linear-gradient(135deg,rgba(120,70,220,.22),rgba(20,34,56,.6));
+    border:1px solid rgba(170,130,255,.3);border-radius:13px}
+  .rankIcon{width:40px;height:40px;flex:0 0 auto;border-radius:12px;display:flex;align-items:center;justify-content:center;
+    font-size:12px;font-weight:900;letter-spacing:.3px;color:#fff;
+    background:linear-gradient(160deg,#8a5cff,#5b2fbe);box-shadow:0 4px 14px rgba(120,70,220,.5)}
+  .rankMeta{flex:1 1 auto;min-width:0}
+  .rankMeta i{font-style:normal;font-size:8.5px;font-weight:900;letter-spacing:1.8px;color:#a58ad6;display:block}
+  .rankMeta b{display:block;font-size:14px;font-weight:900;color:#f2eaff;letter-spacing:.8px;margin-top:1px}
+  .rankBar{height:5px;border-radius:99px;background:rgba(10,20,36,.75);margin-top:6px;overflow:hidden}
+  .rankBar span{display:block;height:100%;width:0;border-radius:99px;
+    background:linear-gradient(90deg,#a05cff,#e0a4ff);transition:width .35s ease}
+
+  .profTrophies{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 16px 0}
+  .troph{background:rgba(15,28,46,.8);border:1px solid rgba(120,190,255,.18);border-radius:13px;
+    padding:8px 10px;text-align:center}
+  .troph i{font-style:normal;font-size:8.5px;font-weight:900;letter-spacing:1.5px;color:#7fa6c8;display:block}
+  .troph b{font-size:23px;font-weight:900;letter-spacing:.5px;color:#b6ff8a;line-height:1.25;
+    font-variant-numeric:tabular-nums}
+  .troph.sc b{color:#8fe6ff}
+
+  .rosterHead{display:flex;align-items:baseline;justify-content:space-between;margin:15px 16px 7px}
+  .rosterHead i{font-style:normal;font-size:9.5px;font-weight:900;letter-spacing:1.8px;color:#9fb6cf}
+  .rosterHead span{font-size:10px;font-weight:900;color:#c9a8ff;letter-spacing:.8px}
+  .profRoster{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:0 16px}
+  .rCell{background:linear-gradient(180deg,#1a2740,#111c30);border:1px solid rgba(120,190,255,.16);
+    border-radius:11px;padding:6px 4px 5px;text-align:center;position:relative;overflow:hidden}
+  .rCell img{width:34px;height:34px;object-fit:contain;display:block;margin:0 auto 1px}
+  .rCell span{display:block;font-size:8px;font-weight:900;letter-spacing:.4px;color:#c2d6ec;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rCell.lock{opacity:.55}
+  .rCell.lock img{filter:brightness(0) invert(.55);opacity:.7}
+  .rCell.lock span{color:#6f8aa8}
+  .rCell .tick{position:absolute;top:1px;right:3px;font-size:9px;color:#5df2a0;font-weight:900}
+
+  .profGrid{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:13px 16px 0}
   .tile{background:rgba(15,28,46,.75);border:1px solid rgba(120,190,255,.16);border-radius:11px;
     padding:8px 10px;display:flex;flex-direction:column;gap:2px}
   .tile i{font-style:normal;font-size:9px;font-weight:900;letter-spacing:1.3px;color:#7fa6c8}
@@ -492,7 +536,69 @@
   .tile.gold b{color:#ffd451}
   .tile.blep b{color:#8fe6ff}
   .tile.best b{color:#b6ff8a}
-  .profFoot{margin-top:11px;font-size:10.5px;color:#6f93b8;text-align:center;line-height:1.5}
+  .profFoot{margin:11px 16px 0;font-size:10.5px;color:#6f93b8;text-align:center;line-height:1.5}
+  .panel.prof .big{width:calc(100% - 32px);margin:12px 16px 0}
+  /* narrow screens: the name has to fit next to RENAME */
+  @media (max-width:430px){
+    .profHead{padding:14px 12px 12px;gap:10px}
+    .profBigAv{width:50px;height:50px;border-radius:15px;font-size:21px}
+    .panel.prof .profName{font-size:20px;letter-spacing:.3px}
+    .profTag{font-size:8.5px;letter-spacing:1.2px}
+    .rename{padding:7px 8px;font-size:9px;letter-spacing:.5px}
+  }
+
+  /* small portrait phones (e.g. 360x640): keep the card on one screen */
+  @media (max-height:760px) and (orientation:portrait){
+    .profHead{padding:11px 13px 10px}
+    .profBigAv{width:50px;height:50px;border-radius:15px;font-size:22px}
+    .panel.prof .profName{font-size:20px}
+    .profRankCard{margin:10px 13px 0;padding:8px 10px}
+    .profTrophies{margin:8px 13px 0}
+    .troph{padding:6px 9px}
+    .troph b{font-size:20px}
+    .rosterHead{margin:11px 13px 6px}
+    .profRoster{margin:0 13px;gap:5px}
+    .rCell img{width:28px;height:28px}
+    .profGrid{margin:10px 13px 0;gap:5px;grid-template-columns:repeat(3,1fr)}
+    .tile{padding:6px 8px}
+    .tile i{font-size:8px}
+    .tile b{font-size:13.5px}
+    .profFoot{margin:8px 13px 0;font-size:9.5px}
+    .panel.prof .big{width:calc(100% - 26px);margin:9px 13px 0;padding:11px;font-size:15px}
+  }
+
+  /* short landscape: profile card has to fit in ~360px of height */
+  @media (max-height:520px){
+    .panel.prof{padding:0 0 8px;max-height:97vh}
+    .profHead{padding:9px 12px 8px;gap:10px}
+    .profBigAv{width:40px;height:40px;border-radius:12px;font-size:18px}
+    .panel.prof .profName{font-size:17px}
+    .profTag{font-size:8.5px;margin-top:2px;letter-spacing:1.2px}
+    .rename{padding:6px 9px;font-size:9.5px}
+    .profRankCard{margin:8px 12px 0;padding:7px 9px;gap:8px}
+    .rankIcon{width:30px;height:30px;border-radius:9px;font-size:10px}
+    .rankMeta i{font-size:7.5px}
+    .rankMeta b{font-size:12px}
+    .rankBar{height:4px;margin-top:4px}
+    .profTrophies{margin:6px 12px 0;gap:6px}
+    .troph{padding:4px 8px;border-radius:10px}
+    .troph i{font-size:7.5px}
+    .troph b{font-size:16px;line-height:1.15}
+    .rosterHead{margin:7px 12px 4px}
+    .rosterHead i{font-size:8px}
+    .rosterHead span{font-size:9px}
+    .profRoster{margin:0 12px;gap:4px;grid-template-columns:repeat(8,1fr)}
+    .rCell{padding:3px 2px 2px;border-radius:8px}
+    .rCell img{width:20px;height:20px}
+    .rCell span{font-size:6.5px}
+    .profGrid{margin:6px 12px 0;gap:5px;grid-template-columns:repeat(3,1fr)}
+    .tile{padding:5px 8px;border-radius:9px}
+    .tile i{font-size:7.5px;letter-spacing:1px}
+    .tile b{font-size:12.5px}
+    .profFoot{margin:5px 12px 0;font-size:9px}
+    .panel.prof .big{width:calc(100% - 24px);margin:6px 12px 0;padding:9px;font-size:13.5px}
+  }
+
   /* narrow / portrait phone: keep the HUD on one line */
   @media (max-width:480px){
     #hud{padding:6px 7px;gap:6px}
@@ -656,23 +762,39 @@
 
 <div class="ov hide" id="ovProfile">
   <div class="panel prof">
-    <div class="profTop">
-      <div class="avatar" id="profBigAv">P</div>
+    <div class="profHead">
+      <div class="profBigAv" id="profBigAv">P</div>
       <div class="profId">
         <h1 class="profName" id="profName">PLEBO</h1>
-        <div class="profRank" id="profRank">ROOKIE PLEB</div>
+        <div class="profTag" id="profTag">#PLEB-0000</div>
       </div>
       <button class="rename" id="profRename" type="button">RENAME</button>
     </div>
+
+    <div class="profRankCard">
+      <div class="rankIcon" id="profRankIcon">I</div>
+      <div class="rankMeta">
+        <i>RANK</i>
+        <b id="profRank">ROOKIE PLEB</b>
+        <div class="rankBar"><span id="profRankBar"></span></div>
+      </div>
+    </div>
+
+    <div class="profTrophies">
+      <div class="troph"><i>BEST WAVE</i><b id="profBest">0</b></div>
+      <div class="troph sc"><i>BEST SCORE</i><b id="profBestScore">0</b></div>
+    </div>
+
+    <div class="rosterHead"><i>PLEB ROSTER</i><span id="profRosterCount">0 / 8</span></div>
+    <div class="profRoster" id="profRoster"></div>
+
     <div class="profGrid">
-      <div class="tile best"><i>BEST WAVE</i><b id="profBest">0</b></div>
-      <div class="tile best"><i>BEST SCORE</i><b id="profBestScore">0</b></div>
       <div class="tile"><i>RUNS PLAYED</i><b id="profPlays">0</b></div>
       <div class="tile"><i>WAVES CLEARED</i><b id="profWaves">0</b></div>
       <div class="tile"><i>PLEBS DEFEATED</i><b id="profKills">0</b></div>
       <div class="tile"><i>BOSSES KILLED</i><b id="profBosses">0</b></div>
       <div class="tile blep"><i>BLEP EARNED</i><b id="profBlep">0</b></div>
-      <div class="tile"><i>CORES SAVED</i><b id="profWins">0</b></div>
+      <div class="tile gold"><i>CORES SAVED</i><b id="profWins">0</b></div>
     </div>
     <div class="profFoot" id="profFoot"></div>
     <button class="big alt" id="profClose">CLOSE</button>
@@ -827,14 +949,38 @@ function bumpProf(key, n){
   saveProf();
 }
 
-function profRank(){
-  const w = loadBest();
-  if(PROF.wins > 0) return "CORE GUARDIAN";
-  if(w >= 20) return "VETERAN PLEB";
-  if(w >= 12) return "BATTLE PLEB";
-  if(w >= 6) return "STEADY PLEB";
-  if(w >= 2) return "ROOKIE PLEB";
-  return "FRESH PLEB";
+// Rank ladder: driven by best wave reached, promoted to CORE tier on a win.
+const PROF_TIERS = [
+  { name:"FRESH PLEB",    icon:"I",    min:0  },
+  { name:"ROOKIE PLEB",   icon:"II",   min:2  },
+  { name:"STEADY PLEB",   icon:"III",  min:6  },
+  { name:"BATTLE PLEB",   icon:"IV",   min:12 },
+  { name:"VETERAN PLEB",  icon:"V",    min:20 },
+  { name:"CORE GUARDIAN", icon:"VI",   min:25 }
+];
+
+function profRankInfo(){
+  const w = Math.max(loadBest(), PROF.wins > 0 ? 25 : 0);
+  let idx = 0;
+  for(let i = 0; i < PROF_TIERS.length; i++){ if(w >= PROF_TIERS[i].min) idx = i; }
+  const cur = PROF_TIERS[idx];
+  const next = PROF_TIERS[idx + 1] || null;
+  let pct = 100;
+  if(next){
+    const span = next.min - cur.min;
+    pct = Math.max(4, Math.min(100, Math.round(((w - cur.min) / span) * 100)));
+  }
+  return { name:cur.name, icon:cur.icon, pct, next: next ? next.name : null, nextAt: next ? next.min : null, wave:w };
+}
+
+function profRank(){ return profRankInfo().name; }
+
+// Stable little ID badge derived from the name, so it feels like a real tag.
+function profTag(){
+  let h = 0;
+  const n = PROF.name || "PLEB";
+  for(let i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) & 0xffff;
+  return "#" + n.slice(0, 4) + "-" + String(h % 10000).padStart(4, "0");
 }
 
 function profInitial(){ return (PROF.name || "P").charAt(0); }
@@ -849,10 +995,31 @@ function syncProfChrome(){
   if(n1) n1.textContent = PROF.name;
 }
 
+function renderProfRoster(){
+  const el = document.getElementById("profRoster");
+  if(!el) return;
+  el.innerHTML = TOWER_ORDER.map(k=>{
+    const d = TOWERS[k];
+    const owned = isOwned(k);
+    const eq = PACK.equipped.includes(k);
+    return `<div class="rCell ${owned ? "" : "lock"}">
+      <img src="${MODEL_BASE}thumb_${d.model}.png" alt="" onerror="this.style.display='none'">
+      <span>${d.name}</span>
+      ${eq ? '<i class="tick">\u2713</i>' : ""}
+    </div>`;
+  }).join("");
+  const cnt = document.getElementById("profRosterCount");
+  if(cnt) cnt.textContent = `${PACK.owned.length} / ${TOWER_ORDER.length}`;
+}
+
 function openProfile(){
   syncProfChrome();
+  const r = profRankInfo();
   document.getElementById("profName").textContent = PROF.name;
-  document.getElementById("profRank").textContent = profRank();
+  document.getElementById("profTag").textContent = profTag();
+  document.getElementById("profRank").textContent = r.name;
+  document.getElementById("profRankIcon").textContent = r.icon;
+  document.getElementById("profRankBar").style.width = r.pct + "%";
   document.getElementById("profBest").textContent = loadBest();
   document.getElementById("profBestScore").textContent = PROF.bestScore;
   document.getElementById("profPlays").textContent = PROF.plays;
@@ -861,8 +1028,10 @@ function openProfile(){
   document.getElementById("profBosses").textContent = PROF.bosses;
   document.getElementById("profBlep").textContent = PROF.blepEarned;
   document.getElementById("profWins").textContent = PROF.wins;
-  document.getElementById("profFoot").innerHTML =
-    `${PACK.owned.length}/${TOWER_ORDER.length} plebs unlocked · ${PACK.blep} Blep in the bank`;
+  renderProfRoster();
+  document.getElementById("profFoot").innerHTML = r.next
+    ? `Next rank: <b>${r.next}</b> at wave ${r.nextAt} \u00b7 ${PACK.blep} Blep in the bank`
+    : `Top rank reached \u00b7 ${PACK.blep} Blep in the bank`;
   document.getElementById("ovProfile").classList.remove("hide");
 }
 
