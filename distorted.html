@@ -37,11 +37,14 @@
     #load {
       position: fixed; inset: 0; z-index: 30;
       display: flex; flex-direction: column;
-      align-items: center; justify-content: center;
-      gap: 16px; background: #05060c;
+      align-items: center; justify-content: flex-end;
+      gap: 8px;
+      padding-bottom: 22px;
+      background: none;
+      pointer-events: none;
       transition: opacity .45s ease;
     }
-    #load.done { opacity: 0; pointer-events: none; }
+    #load.done { opacity: 0; }
     #load .lbl {
       font: 11px monospace; letter-spacing: 3px;
       color: rgba(180,180,255,0.55);
@@ -68,6 +71,20 @@
       transition: opacity .4s ease;
     }
     #menu.hide { opacity: 0; pointer-events: none; }
+    #menuBtn {
+      position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+      z-index: 8; display: none;
+      padding: 7px 18px;
+      font: bold 10px monospace; letter-spacing: 2px;
+      color: rgba(255,255,255,0.75); cursor: pointer;
+      background: rgba(10,12,24,0.7);
+      border: 1px solid rgba(0,229,255,0.35);
+      border-radius: 6px;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    #menuBtn.on { display: block; }
+    #menuBtn:hover { border-color: rgba(0,229,255,0.8); color: #fff; }
     #menu h1 {
       font: bold clamp(28px, 9vw, 82px)/1 monospace;
       letter-spacing: 0.06em;
@@ -156,6 +173,7 @@
 
 <div id="tag">DISTORTED · WORLD TEST v0.1</div>
 <div id="who"></div>
+<button id="menuBtn">☰ MENU</button>
 
 <div id="stick"><div id="knob"></div></div>
 
@@ -554,26 +572,43 @@ loader.load(
 
 // ── Start ──
 const startBtn = document.getElementById('startBtn');
+const menuBtn = document.getElementById('menuBtn');
 const cameFromCustomiser = /(play|newgame)/.test(location.hash) || /from=newgame|play/.test(location.search);
 if (cameFromCustomiser) startBtn.textContent = '▶  PLAY';
 
+let autoStarted = false;
 function beginRun() {
   menuEl.classList.add('hide');
   running = true;
   document.getElementById('hud').style.display = 'block';
-  // gentle intro camera push
+  menuBtn.classList.add('on');
   cam.dist = 9;
 }
 
-startBtn.addEventListener('click', beginRun);
-
-// Straight from character creation → no menu, go.
-if (/(play)/.test(location.hash) && player.obj) beginRun();
-else if (/(play)/.test(location.hash)) {
-  const waitForChar = setInterval(() => {
-    if (player.obj) { clearInterval(waitForChar); beginRun(); }
-  }, 60);
+function openMenu() {
+  menuEl.classList.remove('hide');
+  running = false;
+  menuBtn.classList.remove('on');
+  document.getElementById('hud').style.display = 'none';
+  if (history.replaceState) history.replaceState(null, '', location.pathname + location.search);
+  startBtn.textContent = '▶  RESUME';
 }
+
+startBtn.addEventListener('click', beginRun);
+menuBtn.addEventListener('click', openMenu);
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && running) openMenu(); });
+
+// Straight from character creation → drop into the run as soon as the rig is ready.
+if (cameFromCustomiser) {
+  if (player.obj) beginRun();
+  else {
+    const waitForChar = setInterval(() => {
+      if (player.obj && !autoStarted) { autoStarted = true; clearInterval(waitForChar); beginRun(); }
+    }, 60);
+  }
+}
+
+document.getElementById('hud').style.display = 'none';
 
 // ── Resize ──
 addEventListener('resize', () => {
