@@ -454,6 +454,7 @@
 
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const CFG_DEFAULTS = {
   volume: 45, music: 40, sfx: 70, distortion: 55, sensitivity: 100, fov: 72,
@@ -1174,9 +1175,103 @@ function enterCity(){
   window.__entered = true;
 }
 
+/* ---- enter the actual world: reveal the city, spawn your character ---- */
+let inWorld = false;
+function enterWorld(mode){
+  if(inWorld) return;
+  inWorld = true;
+  window.__inWorld = true;
+
+  entryEl.classList.add('hidden');
+  splashEl.classList.add('hidden');
+  closePanels();
+  glitchBurst(0.5);
+  initAudio();
+  if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+
+  // the title screen lives in space — playing means showing the city
+  cityGroup.visible = true;
+  ground.visible    = true;
+  grid.visible      = true;
+  shards.visible    = true;
+  if(window.__motes) window.__motes.visible = true;
+
+  // fade the menu UI out
+  const ui = document.getElementById('ui');
+  if(ui) ui.style.transition = 'opacity .5s', ui.style.opacity = '0', ui.style.pointerEvents = 'none';
+  document.querySelectorAll('.status,.footer,.nav-hint').forEach(e => { if(e) e.style.opacity = '0'; });
+  const eg = document.getElementById('earth-gl');
+  if(eg) { eg.style.transition = 'opacity .6s'; eg.style.opacity = '0'; }
+
+  // spawn down the avenue facing the tower
+  player.pos.set(0, 1.75, 34);
+  player.vel.set(0,0,0);
+  player.yaw = 0;
+
+  if(hero.obj){
+    hero.obj.visible = true;
+    hero.obj.position.set(0, 0, 34);
+  }
+  showPause(true);
+  toast(CUSTOM.name ? CUSTOM.name.toUpperCase() : 'DRIFTER');
+}
+
+/* ---- pause button, top-centre, back to the title screen ---- */
+function showPause(on){
+  let b = document.getElementById('pauseBtn');
+  if(!b){
+    b = document.createElement('button');
+    b.id = 'pauseBtn';
+    b.textContent = '☰ MENU';
+    b.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9;'+
+      'padding:8px 20px;font-family:Orbitron,sans-serif;font-weight:700;font-size:11px;letter-spacing:2px;'+
+      'color:rgba(255,255,255,.8);cursor:pointer;background:rgba(5,10,18,.72);'+
+      'border:1px solid rgba(0,200,255,.4);border-radius:6px;backdrop-filter:blur(6px);'+
+      'display:none;pointer-events:auto;';
+    b.addEventListener('click', leaveWorld);
+    document.body.appendChild(b);
+  }
+  b.style.display = on ? 'block' : 'none';
+}
+
+function leaveWorld(){
+  if(!inWorld) return;
+  inWorld = false;
+  window.__inWorld = false;
+  showPause(false);
+
+  cityGroup.visible = false;
+  ground.visible    = false;
+  grid.visible      = false;
+  shards.visible    = false;
+  if(window.__motes) window.__motes.visible = false;
+  if(hero.obj) hero.obj.visible = false;
+
+  const ui = document.getElementById('ui');
+  if(ui) ui.style.opacity = '1', ui.style.pointerEvents = 'none';
+  document.querySelectorAll('.status,.footer,.nav-hint').forEach(e => { if(e) e.style.opacity = ''; });
+  const eg = document.getElementById('earth-gl');
+  if(eg) eg.style.opacity = '';
+
+  player.pos.set(0, 1.75, 34);
+  player.vel.set(0,0,0);
+  openMenuUI();
+}
+
 // (pointer-lock / click-to-look removed)
 entryEl.addEventListener('click', enterCity);
 entryEl.addEventListener('touchstart', e => { e.preventDefault(); enterCity(); }, { passive:false });
+
+/* back to the title screen from inside the world */
+function openMenuUI(){
+  const ui = document.getElementById('ui');
+  if(ui){ ui.style.transition = 'opacity .45s'; ui.style.opacity = '1'; ui.style.pointerEvents = 'none'; }
+  document.querySelectorAll('.status,.footer,.nav-hint').forEach(e => { if(e) e.style.opacity = ''; });
+  const eg = document.getElementById('earth-gl');
+  if(eg) eg.style.opacity = '';
+  setSelected(0, true);
+  if(history.replaceState) history.replaceState(null, '', location.pathname);
+}
 
 /* =========================================================
    9. SETTINGS BINDINGS
@@ -1353,6 +1448,81 @@ const keys = Object.create(null);
 addEventListener('keydown', e => { keys[e.code] = true; });
 addEventListener('keyup',   e => { keys[e.code] = false; });
 
+/* =========================================================
+   10b. YOUR CHARACTER  (built in the customiser)
+   ========================================================= */
+const SKINS   = ['#fbe3cf','#f5dcc6','#eec9a8','#e6bd97','#e0b083','#d3a273',
+                 '#cd9a63','#b87f4a','#a06a3a','#9a6533','#7c4f27','#5e3a1c'];
+const HAIRCOLS= ['#1a1208','#2b1c12','#4a2f18','#653e1d','#7a4a22','#96602c','#b07a3a',
+                 '#c99a55','#d9b26a','#e8d9a0','#8a8a8a','#3a3a3a','#a83a2a','#2a4a8a'];
+const EYECOLS = ['#2a1c10','#4a2f14','#6b4423','#2e6b4f','#3d7a4a','#3a6ea5','#5b8db8','#7a9bb8','#808080','#5a4632'];
+const BRIEFCOLS=['#12141c','#22252f','#2a2d3a','#4a4d5e','#6c5ce7','#a855f7',
+                 '#4a9eff','#1ad8ff','#ef4444','#22c55e','#facc15','#ec4899'];
+const MORPH_MAP = [['height','Height'],['build','Build'],['muscle','Muscle'],
+  ['shoulders','Shoulders'],['chest','Chest'],['waist','Waist'],['hips','Hips'],
+  ['glutes','Glutes'],['headsize','Head Size'],['jaw','Jaw'],['cheeks','Cheeks'],['nose','Nose']];
+
+const CUSTOM = (function(){
+  const b = { name:'DRIFTER', hair:'short01', skin:2, hairCol:0, eye:0, briefCol:0 };
+  MORPH_MAP.forEach(([k]) => { b[k] = 0.5; });
+  try { const s = JSON.parse(localStorage.getItem('distorted_custom') || 'null');
+        if(s && typeof s === 'object') Object.assign(b, s); } catch(e){}
+  return b;
+})();
+
+const hero = { obj:null, mixer:null, actions:{}, current:null, ready:false };
+const THIRD = true;   // third-person chase cam with the rigged character
+
+function dressHero(root){
+  root.traverse(o => {
+    if(!o.isMesh) return;
+    if(o.morphTargetDictionary){
+      for(const [k, name] of MORPH_MAP){
+        const i = o.morphTargetDictionary[name];
+        if(i === undefined) continue;
+        o.morphTargetInfluences[i] = (CUSTOM[k] !== undefined ? CUSTOM[k] : 0.5) * 2 - 1;
+      }
+    }
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for(const m of mats){
+      if(!m || !m.name) continue;
+      if(m.name === 'Skin') m.color.set(SKINS[CUSTOM.skin] || SKINS[2]);
+      else if(m.name === 'Eye') m.color.set(EYECOLS[CUSTOM.eye] || EYECOLS[0]);
+      else if(m.name === 'BriefsMat') m.color.set(BRIEFCOLS[CUSTOM.briefCol] || BRIEFCOLS[0]);
+      else if(m.name.indexOf('HairMat') === 0){
+        if(CUSTOM.hair === 'none') o.visible = false;
+        else m.color.set(HAIRCOLS[CUSTOM.hairCol] || HAIRCOLS[0]);
+      }
+    }
+  });
+}
+
+const heroLoader = new GLTFLoader();
+heroLoader.load('assets/distorted-char-rigged.glb', gltf => {
+  const root = gltf.scene;
+  root.traverse(o => {
+    if(o.isMesh){ o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; }
+    if(o.isBone) o.frustumCulled = false;
+  });
+  scene.add(root);
+  dressHero(root);
+  hero.obj = root;
+  hero.mixer = new THREE.AnimationMixer(root);
+  for(const clip of gltf.animations) hero.actions[clip.name] = hero.mixer.clipAction(clip);
+  if(hero.actions.Idle){ hero.actions.Idle.play(); hero.current = hero.actions.Idle; }
+  hero.ready = true;
+  window.__HERO_READY = true;
+  root.visible = !!inWorld;   // only show once you're actually playing
+}, undefined, err => { console.warn('hero load failed', err); });
+
+function heroPlay(name, fade = 0.2){
+  const next = hero.actions[name];
+  if(!next || hero.current === next) return;
+  next.reset(); next.enabled = true; next.setEffectiveWeight(1); next.play();
+  if(hero.current) hero.current.crossFadeTo(next, fade, false);
+  hero.current = next;
+}
+
 /* mouse look: disabled in this menu */
 
 /* touch: left half = move, right half = look */
@@ -1440,12 +1610,47 @@ function updatePlayer(dt){
   player.bobT += dt * (sprint ? 13 : 9) * (moving ? 1 : 0.2);
   const bob = (CFG.headBob && moving) ? Math.sin(player.bobT) * (sprint ? 0.055 : 0.032) : 0;
 
+  // --- drive the character rig (third person) ---
+  if(THIRD && hero.obj){
+    hero.obj.position.set(player.pos.x, hero.obj.position.y, player.pos.z);
+    hero.obj.position.y += (groundHeight(player.pos.x, player.pos.z) - hero.obj.position.y) * Math.min(1, dt*10);
+    hero.obj.rotation.y = player.yaw;
+
+    const spd = player.vel.length();
+    if(sprint && spd > 2) heroPlay('Run');
+    else if(spd > 0.6) heroPlay('Walk');
+    else heroPlay('Idle');
+    if(hero.current){
+      if(hero.current === hero.actions.Walk) hero.current.timeScale = Math.min(1.6, Math.max(0.7, spd/7.5));
+      else if(hero.current === hero.actions.Run) hero.current.timeScale = Math.min(1.4, Math.max(0.8, spd/13.5));
+      else hero.current.timeScale = 1;
+    }
+  }
+  if(hero.mixer) hero.mixer.update(dt);
+
   const sh = CFG.shake ? (Math.sin(t0*13.7)*0.5 + Math.sin(t0*7.3)*0.5) * 0.012 * (sprint ? 1.6 : 1) : 0;
-  camera.position.set(player.pos.x + sh, player.pos.y + bob + sh*0.6, player.pos.z);
-  camera.rotation.order = 'YXZ';
-  camera.rotation.y = player.yaw;
-  camera.rotation.x = player.pitch + Math.sin(player.bobT*0.5)*0.002;
-  camera.rotation.z = Math.sin(player.bobT*0.5) * 0.006 * (cfgSignedRoll());
+
+  if(THIRD && hero.obj){
+    // over-the-shoulder chase cam, pitched by the look controls
+    const dist = 5.2, lift = 2.5;
+    const cy = Math.cos(player.pitch), sy = Math.sin(player.pitch);
+    const back = dist * cy;
+    const up   = lift + dist * sy;
+    const tx = player.pos.x + Math.sin(player.yaw) * back + sh;
+    const tz = player.pos.z + Math.cos(player.yaw) * back;
+    const ty = player.pos.y + up + bob*0.4;
+    // smooth follow
+    camera.position.x += (tx - camera.position.x) * Math.min(1, dt*9);
+    camera.position.y += (ty - camera.position.y) * Math.min(1, dt*9);
+    camera.position.z += (tz - camera.position.z) * Math.min(1, dt*9);
+    camera.lookAt(player.pos.x, player.pos.y + 1.15, player.pos.z);
+  } else {
+    camera.position.set(player.pos.x + sh, player.pos.y + bob + sh*0.6, player.pos.z);
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = player.yaw;
+    camera.rotation.x = player.pitch + Math.sin(player.bobT*0.5)*0.002;
+    camera.rotation.z = Math.sin(player.bobT*0.5) * 0.006 * (cfgSignedRoll());
+  }
 }
 function cfgSignedRoll(){ return CFG.headBob ? 1 : 0; }
 
@@ -1566,6 +1771,7 @@ refreshStore();
   }
   if(h.includes('store')){ entryEl.classList.add('hidden'); window.__entered = true; splashEl.classList.add('hidden'); openPanel('panel-store'); refreshStore(); }
   if(h.includes('pnew')){ entryEl.classList.add('hidden'); splashEl.classList.add('hidden'); showBrief('new'); }
+  if(h.includes('play')){ entryEl.classList.add('hidden'); splashEl.classList.add('hidden'); window.__entered = true; setTimeout(() => enterWorld(), 60); }
   if(h.includes('settings')){ entryEl.classList.add('hidden'); window.__entered = true; splashEl.classList.add('hidden'); openPanel('panel-settings'); }
 }
 
@@ -1720,6 +1926,13 @@ setTimeout(() => {
    13. SELF-TEST HOOKS (headless verification)
    ========================================================= */
 window.DISTORTED = {
+  enter(){ enterWorld(); },
+  leave(){ leaveWorld(); },
+  hero(){ return { ready: !!hero.ready, visible: hero.obj ? hero.obj.visible : null,
+                   clip: hero.current ? Object.keys(hero.actions).find(k => hero.actions[k] === hero.current) : null,
+                   actions: Object.keys(hero.actions),
+                   pos: hero.obj ? hero.obj.position.toArray().map(n => +n.toFixed(2)) : null,
+                   name: CUSTOM.name }; },
   state(){ return { entered: !!window.__entered, pos: player.pos.toArray().map(n=>+n.toFixed(2)),
                      yaw:+player.yaw.toFixed(3), selected, items: items.length,
                      towers: TOWER_DATA.length, readystate: !!window.__DISTORTED_READY }; },

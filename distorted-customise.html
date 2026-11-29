@@ -698,12 +698,12 @@ document.getElementById('confirm-btn').addEventListener('click', () => {
   const btn = document.getElementById('confirm-btn');
   btn.textContent = '✓ SAVED';
   btn.style.background = 'linear-gradient(135deg, #22c55e, #16a34a)';
-  // Straight into the game with the character you just built.
-  setTimeout(() => { window.location.href = 'distorted.html#play'; }, 550);
+  // Straight back to the Distorted menu, and into the city as your character.
+  setTimeout(() => { window.location.href = 'distorted-menu.html#play'; }, 550);
 });
 document.getElementById('back-btn').addEventListener('click', () => {
   const fromNew = /(?:[?&#])from=newgame/.test(location.href);
-  window.location.href = fromNew ? 'distorted.html#play' : 'distorted-menu.html';
+  window.location.href = fromNew ? 'distorted-menu.html#play' : 'distorted-menu.html';
 });
 
 // ─── initial UI (buttons work even before the model finishes loading) ───
