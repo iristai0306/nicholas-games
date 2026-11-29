@@ -123,6 +123,14 @@
       color: rgba(255,255,255,0.22);
       pointer-events: none;
     }
+    #who {
+      position: fixed; top: 12px; left: 14px; z-index: 6;
+      font: 11px monospace; letter-spacing: 2px;
+      color: rgba(0,229,255,0.65);
+      pointer-events: none;
+      display: none;
+    }
+    #who.on { display: block; }
 
     /* ── Touch joystick ── */
     #stick {
@@ -147,6 +155,7 @@
 <canvas id="c"></canvas>
 
 <div id="tag">DISTORTED · WORLD TEST v0.1</div>
+<div id="who"></div>
 
 <div id="stick"><div id="knob"></div></div>
 
@@ -158,6 +167,7 @@
   <h1>DISTORTED</h1>
   <div class="sub">AN OPEN WORLD EXPLORATION GAME</div>
   <button id="startBtn">▶ &nbsp;START</button>
+  <a id="editLink" href="distorted-customise.html" style="font:10px monospace;letter-spacing:2px;color:rgba(255,255,255,0.35);text-decoration:none;margin-top:-6px">EDIT CHARACTER</a>
   <div class="keys">
     <span>W A S D</span> move &nbsp; <span>SHIFT</span> run &nbsp; <span>C</span> crouch<br>
     drag / mouse to orbit the camera
@@ -207,7 +217,7 @@ scene.add(hemi);
 const key = new THREE.DirectionalLight(0xdfe8ff, 1.5);
 key.position.set(14, 26, 12);
 key.castShadow = true;
-key.shadow.mapSize.set(2048, 2048);
+key.shadow.mapSize.set(1024, 1024);
 key.shadow.camera.near = 1;
 key.shadow.camera.far = 80;
 key.shadow.camera.left = -26;
@@ -311,8 +321,12 @@ function addTower(x, z, h, accent) {
   strip.rotation.y = body.rotation.y;
   props.add(strip);
 
-  const glow = new THREE.PointLight(accent, 0.7, 9, 2);
-  glow.position.set(x, h - 0.35, z);
+  const glow = new THREE.Mesh(
+    new THREE.CircleGeometry(w * 0.55, 16),
+    new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.18 })
+  );
+  glow.rotation.x = -Math.PI / 2;
+  glow.position.set(x, 0.03, z);
   props.add(glow);
 }
 
@@ -347,6 +361,65 @@ const player = {
   speed: 0,
   crouch: false,
 };
+
+// ── Character look from the customiser (localStorage) ──
+const SKINS = ['#fbe3cf','#f5dcc6','#eec9a8','#e6bd97','#e0b083','#d3a273',
+               '#cd9a63','#b87f4a','#a06a3a','#9a6533','#7c4f27','#5e3a1c'];
+const HAIRCOLS = ['#1a1208','#2b1c12','#4a2f18','#653e1d','#7a4a22','#96602c','#b07a3a',
+                  '#c99a55','#d9b26a','#e8d9a0','#8a8a8a','#3a3a3a','#a83a2a','#2a4a8a'];
+const EYECOLS = ['#2a1c10','#4a2f14','#6b4423','#2e6b4f','#3d7a4a','#3a6ea5','#5b8db8','#7a9bb8','#808080','#5a4632'];
+const BRIEFCOLS = ['#12141c','#22252f','#2a2d3a','#4a4d5e','#6c5ce7','#a855f7',
+                   '#4a9eff','#1ad8ff','#ef4444','#22c55e','#facc15','#ec4899'];
+// slider key → exported morph target name
+const MORPH_MAP = [
+  ['height','Height'], ['build','Build'], ['muscle','Muscle'],
+  ['shoulders','Shoulders'], ['chest','Chest'], ['waist','Waist'],
+  ['hips','Hips'], ['glutes','Glutes'], ['headsize','Head Size'],
+  ['jaw','Jaw'], ['cheeks','Cheeks'], ['nose','Nose'],
+];
+
+const custom = (() => {
+  const base = { name: 'DRIFTER', hair: 'short01', skin: 2, hairCol: 0, eye: 0, briefCol: 0 };
+  MORPH_MAP.forEach(([k]) => { base[k] = 0.5; });
+  try {
+    const saved = JSON.parse(localStorage.getItem('distorted_custom') || 'null');
+    if (saved && typeof saved === 'object') Object.assign(base, saved);
+  } catch (e) {}
+  return base;
+})();
+
+function applyCustomToModel(root) {
+  const nm = String(custom.name || 'DRIFTER').toUpperCase();
+  const whoEl = document.getElementById('who');
+  if (whoEl) { whoEl.textContent = nm; whoEl.classList.add('on'); }
+  document.title = 'Distorted — ' + nm;
+
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+
+    if (o.morphTargetDictionary) {
+      for (const [key, target] of MORPH_MAP) {
+        const idx = o.morphTargetDictionary[target];
+        if (idx === undefined) continue;
+        const v = (custom[key] !== undefined ? custom[key] : 0.5) * 2 - 1;
+        o.morphTargetInfluences[idx] = v;
+      }
+    }
+
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const mat of mats) {
+      if (!mat || !mat.name) continue;
+      if (mat.name === 'Skin') mat.color.set(SKINS[custom.skin] || SKINS[2]);
+      else if (mat.name === 'Eye') mat.color.set(EYECOLS[custom.eye] || EYECOLS[0]);
+      else if (mat.name === 'BriefsMat') mat.color.set(BRIEFCOLS[custom.briefCol] || BRIEFCOLS[0]);
+      else if (mat.name.indexOf('HairMat') === 0) {
+        // 'none' in the customiser = bald here
+        if (custom.hair === 'none') { o.visible = false; }
+        else mat.color.set(HAIRCOLS[custom.hairCol] || HAIRCOLS[0]);
+      }
+    }
+  });
+}
 
 // ── Camera state ──
 const cam = {
@@ -455,6 +528,7 @@ loader.load(
     });
     scene.add(root);
     player.obj = root;
+    applyCustomToModel(root);
 
     player.mixer = new THREE.AnimationMixer(root);
     for (const clip of gltf.animations) {
@@ -479,13 +553,27 @@ loader.load(
 );
 
 // ── Start ──
-document.getElementById('startBtn').addEventListener('click', () => {
+const startBtn = document.getElementById('startBtn');
+const cameFromCustomiser = /(play|newgame)/.test(location.hash) || /from=newgame|play/.test(location.search);
+if (cameFromCustomiser) startBtn.textContent = '▶  PLAY';
+
+function beginRun() {
   menuEl.classList.add('hide');
   running = true;
   document.getElementById('hud').style.display = 'block';
   // gentle intro camera push
   cam.dist = 9;
-});
+}
+
+startBtn.addEventListener('click', beginRun);
+
+// Straight from character creation → no menu, go.
+if (/(play)/.test(location.hash) && player.obj) beginRun();
+else if (/(play)/.test(location.hash)) {
+  const waitForChar = setInterval(() => {
+    if (player.obj) { clearInterval(waitForChar); beginRun(); }
+  }, 60);
+}
 
 // ── Resize ──
 addEventListener('resize', () => {
