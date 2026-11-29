@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Distorted</title>
   <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="distorted-icon.svg">
@@ -11,337 +11,601 @@
   <meta name="theme-color" content="#05060c">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      background: #0a0a12;
+    html, body {
+      height: 100%;
+      background: #05060c;
       font-family: 'Segoe UI', system-ui, sans-serif;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      min-height: 100vh;
+      color: #fff;
       overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
     }
-    canvas {
-      display: block;
-      width: 100vw;
-      height: 100vh;
+    canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+
+    /* ── HUD ── */
+    #hud {
+      position: fixed; left: 0; right: 0; bottom: 10px;
+      text-align: center;
+      font: 11px/1.6 monospace;
+      color: rgba(255,255,255,0.32);
+      letter-spacing: 0.6px;
+      pointer-events: none;
+      z-index: 5;
+    }
+    #hud b { color: rgba(0,229,255,0.75); font-weight: 600; }
+
+    /* ── Loading ── */
+    #load {
+      position: fixed; inset: 0; z-index: 30;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 16px; background: #05060c;
+      transition: opacity .45s ease;
+    }
+    #load.done { opacity: 0; pointer-events: none; }
+    #load .lbl {
+      font: 11px monospace; letter-spacing: 3px;
+      color: rgba(180,180,255,0.55);
+    }
+    #bar {
+      width: min(260px, 55vw); height: 3px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 2px; overflow: hidden;
+    }
+    #barFill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #00e5ff, #a855f7);
+      transition: width .18s linear;
+    }
+
+    /* ── Menu ── */
+    #menu {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 18px;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(30,32,60,0.92) 0%, rgba(10,10,18,0.96) 45%, rgba(5,5,8,0.99) 100%);
+      transition: opacity .4s ease;
+    }
+    #menu.hide { opacity: 0; pointer-events: none; }
+    #menu h1 {
+      font: bold clamp(28px, 9vw, 82px)/1 monospace;
+      letter-spacing: 0.06em;
+      color: #fff;
+      text-shadow:
+        2px 2px 0 rgba(255,0,80,0.75),
+        -2px -2px 0 rgba(0,180,255,0.75);
+      animation: glitch 3.4s infinite steps(1);
+    }
+    @keyframes glitch {
+      0%, 92%, 100% { transform: translate(0,0); text-shadow: 2px 2px 0 rgba(255,0,80,.75), -2px -2px 0 rgba(0,180,255,.75); }
+      93% { transform: translate(-3px,1px); text-shadow: 4px -1px 0 rgba(255,0,80,.9), -4px 1px 0 rgba(0,180,255,.9); }
+      95% { transform: translate(2px,-2px); text-shadow: -3px 2px 0 rgba(255,0,80,.9), 3px -2px 0 rgba(0,180,255,.9); }
+      97% { transform: translate(0,0); }
+    }
+    #menu .sub {
+      font: 11px monospace; letter-spacing: 4px;
+      color: rgba(180,180,255,0.6);
+      margin-top: -8px;
+    }
+    #startBtn {
+      margin-top: 10px;
+      padding: 14px 44px;
+      font: bold 15px/1 monospace; letter-spacing: 2px;
+      color: #fff; cursor: pointer;
+      background: linear-gradient(135deg, rgba(0,229,255,0.18), rgba(168,85,247,0.18));
+      border: 1px solid rgba(0,229,255,0.55);
+      border-radius: 8px;
+      box-shadow: 0 0 26px rgba(0,229,255,0.22), inset 0 0 20px rgba(0,229,255,0.06);
+      transition: all .18s ease;
+    }
+    #startBtn:hover, #startBtn:active {
+      background: linear-gradient(135deg, rgba(0,229,255,0.34), rgba(168,85,247,0.34));
+      box-shadow: 0 0 38px rgba(0,229,255,0.4), inset 0 0 24px rgba(0,229,255,0.12);
+      transform: translateY(-1px);
+    }
+    #menu .keys {
+      margin-top: 16px;
+      font: 11px/2 monospace;
+      color: rgba(255,255,255,0.38);
+      text-align: center;
+    }
+    #menu .keys span {
+      display: inline-block;
+      padding: 1px 6px; margin: 0 2px;
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 4px;
+      color: rgba(255,255,255,0.62);
+    }
+    #tag {
+      position: fixed; top: 12px; right: 14px; z-index: 6;
+      font: 10px monospace; letter-spacing: 1.5px;
+      color: rgba(255,255,255,0.22);
+      pointer-events: none;
+    }
+
+    /* ── Touch joystick ── */
+    #stick {
+      position: fixed; z-index: 6;
+      width: 118px; height: 118px; border-radius: 50%;
+      border: 1px solid rgba(0,229,255,0.28);
+      background: rgba(0,229,255,0.05);
+      display: none; pointer-events: none;
+      transform: translate(-50%, -50%);
+    }
+    #stick.on { display: block; }
+    #knob {
+      position: absolute; left: 50%; top: 50%;
+      width: 46px; height: 46px; border-radius: 50%;
+      background: rgba(0,229,255,0.28);
+      border: 1px solid rgba(0,229,255,0.65);
+      transform: translate(-50%, -50%);
     }
   </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+
+<div id="tag">DISTORTED · WORLD TEST v0.1</div>
+
+<div id="stick"><div id="knob"></div></div>
+
+<div id="hud">
+  <b>WASD</b> move &nbsp;·&nbsp; <b>SHIFT</b> run &nbsp;·&nbsp; <b>C</b> crouch &nbsp;·&nbsp; drag to look
+</div>
+
+<div id="menu">
+  <h1>DISTORTED</h1>
+  <div class="sub">AN OPEN WORLD EXPLORATION GAME</div>
+  <button id="startBtn">▶ &nbsp;START</button>
+  <div class="keys">
+    <span>W A S D</span> move &nbsp; <span>SHIFT</span> run &nbsp; <span>C</span> crouch<br>
+    drag / mouse to orbit the camera
+  </div>
+</div>
+
+<div id="load">
+  <div class="lbl">LOADING WORLD</div>
+  <div id="bar"><div id="barFill"></div></div>
+</div>
+
+<script src="vendor/three.min.js?v=2"></script>
+<script src="vendor/GLTFLoader.js?v=2"></script>
 <script>
-// ─── Distorted — Title & Character Select Screen ───
+// ═══════════════════════════════════════════════════════════
+//  Distorted — world test
+//  Rigged character (22 bones) + 5 baked clips, third person.
+// ═══════════════════════════════════════════════════════════
+
 const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
+const menuEl = document.getElementById('menu');
+const loadEl = document.getElementById('load');
+const barFill = document.getElementById('barFill');
+const stickEl = document.getElementById('stick');
+const knobEl = document.getElementById('knob');
 
-let W, H;
+// ── Renderer ──
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-function resize() {
-  W = canvas.width = window.innerWidth;
-  H = canvas.height = window.innerHeight;
-}
-resize();
-window.addEventListener('resize', resize);
+// ── Scene ──
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05060c);
+scene.fog = new THREE.Fog(0x05060c, 26, 78);
 
-// ─── Particles (background atmosphere) ───
-const particles = [];
-for (let i = 0; i < 120; i++) {
-  particles.push({
-    x: Math.random(),
-    y: Math.random(),
-    size: 1 + Math.random() * 2.5,
-    speedX: (Math.random() - 0.5) * 0.0006,
-    speedY: (Math.random() - 0.5) * 0.0006,
-    alpha: 0.15 + Math.random() * 0.35,
-  });
-}
+// ── Camera ──
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 400);
 
-// ─── Characters ───
-const characters = [
-  {
-    name: 'KAI',
-    title: 'The Drifter',
-    color: '#00e5ff',
-    glow: '#00e5ff66',
-    desc: 'Fast. Agile. Wields a pulse blade.',
-    body: (cx, cy, s) => {
-      // Head
-      ctx.beginPath(); ctx.arc(cx, cy - s * 0.5, s * 0.2, 0, Math.PI * 2); ctx.fill();
-      // Body triangle
-      ctx.beginPath(); ctx.moveTo(cx, cy + s * 0.1); ctx.lineTo(cx - s * 0.25, cy + s * 0.8); ctx.lineTo(cx + s * 0.25, cy + s * 0.8); ctx.closePath(); ctx.fill();
-      // Blade glow
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(cx + s * 0.25, cy + s * 0.4); ctx.lineTo(cx + s * 0.6, cy + s * 0.1); ctx.stroke();
-    }
-  },
-  {
-    name: 'LYRA',
-    title: 'The Architect',
-    color: '#ff6ec7',
-    glow: '#ff6ec766',
-    desc: 'Rebuilds reality. Gravity manipulator.',
-    body: (cx, cy, s) => {
-      // Head
-      ctx.beginPath(); ctx.arc(cx, cy - s * 0.5, s * 0.2, 0, Math.PI * 2); ctx.fill();
-      // Dress / floaty
-      ctx.beginPath(); ctx.moveTo(cx, cy + s * 0.1); ctx.lineTo(cx - s * 0.35, cy + s * 0.85); ctx.lineTo(cx, cy + s * 0.65); ctx.lineTo(cx + s * 0.35, cy + s * 0.85); ctx.closePath(); ctx.fill();
-      // Orb
-      ctx.beginPath(); ctx.arc(cx, cy + s * 0.35, s * 0.07, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-    }
-  },
-  {
-    name: 'REX',
-    title: 'The Titan',
-    color: '#ff6b35',
-    glow: '#ff6b3566',
-    desc: 'Brute force. Shockwave stomp.',
-    body: (cx, cy, s) => {
-      // Head bigger
-      ctx.beginPath(); ctx.arc(cx, cy - s * 0.55, s * 0.25, 0, Math.PI * 2); ctx.fill();
-      // Wide body
-      ctx.beginPath(); ctx.moveTo(cx, cy + s * 0.05); ctx.lineTo(cx - s * 0.3, cy + s * 0.9); ctx.lineTo(cx + s * 0.3, cy + s * 0.9); ctx.closePath(); ctx.fill();
-      // Fist
-      ctx.beginPath(); ctx.arc(cx + s * 0.3, cy + s * 0.5, s * 0.1, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-    }
-  },
-  {
-    name: 'ECHO',
-    title: 'The Phantom',
-    color: '#a855f7',
-    glow: '#a855f766',
-    desc: 'Stealth. Teleports through shadows.',
-    body: (cx, cy, s) => {
-      // Head
-      ctx.beginPath(); ctx.arc(cx, cy - s * 0.5, s * 0.2, 0, Math.PI * 2); ctx.fill();
-      // Slim body
-      ctx.beginPath(); ctx.moveTo(cx, cy + s * 0.1); ctx.lineTo(cx - s * 0.18, cy + s * 0.8); ctx.lineTo(cx + s * 0.18, cy + s * 0.8); ctx.closePath(); ctx.fill();
-      // Shadow trail
-      ctx.fillStyle = 'rgba(168,85,247,0.3)';
-      ctx.beginPath(); ctx.arc(cx - s * 0.25, cy + s * 0.55, s * 0.08, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(cx + s * 0.25, cy + s * 0.4, s * 0.08, 0, Math.PI * 2); ctx.fill();
-    }
-  },
-];
+// ── Lights ──
+const hemi = new THREE.HemisphereLight(0x9fb6ff, 0x0a0a14, 0.85);
+scene.add(hemi);
 
-let selectedChar = 0;
-let hoveredChar = -1;
-let gameStarted = false;
-let pulse = 0;
-let glitchOffset = 0;
+const key = new THREE.DirectionalLight(0xdfe8ff, 1.5);
+key.position.set(14, 26, 12);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.near = 1;
+key.shadow.camera.far = 80;
+key.shadow.camera.left = -26;
+key.shadow.camera.right = 26;
+key.shadow.camera.top = 26;
+key.shadow.camera.bottom = -26;
+key.shadow.bias = -0.0006;
+scene.add(key);
 
-// ─── Mouse / touch ───
-canvas.addEventListener('mousemove', (e) => {
-  const rect = canvas.getBoundingClientRect();
-  const mx = (e.clientX - rect.left) / rect.width;
-  const my = (e.clientY - rect.top) / rect.height;
-  hoveredChar = hitTest(mx, my);
-});
+const rimA = new THREE.PointLight(0x00e5ff, 2.2, 40, 2);
+rimA.position.set(-16, 6, -10);
+scene.add(rimA);
 
-canvas.addEventListener('click', (e) => {
-  const rect = canvas.getBoundingClientRect();
-  const mx = (e.clientX - rect.left) / rect.width;
-  const my = (e.clientY - rect.top) / rect.height;
-  const idx = hitTest(mx, my);
-  if (idx >= 0) {
-    selectedChar = idx;
+const rimB = new THREE.PointLight(0xa855f7, 2.2, 40, 2);
+rimB.position.set(15, 7, 14);
+scene.add(rimB);
+
+// ── Baseplate ──
+const PLATE_R = 24;
+
+function gridTexture() {
+  const s = 512;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = s;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#0e0f1c';
+  g.fillRect(0, 0, s, s);
+  g.strokeStyle = 'rgba(90,120,255,0.20)';
+  g.lineWidth = 2;
+  for (let i = 0; i <= 4; i++) {
+    const p = (i / 4) * s;
+    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, s); g.stroke();
+    g.beginPath(); g.moveTo(0, p); g.lineTo(s, p); g.stroke();
   }
-});
+  g.strokeStyle = 'rgba(0,229,255,0.10)';
+  g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const p = (i / 4) * s + s / 8;
+    if (p >= s) continue;
+    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, s); g.stroke();
+    g.beginPath(); g.moveTo(0, p); g.lineTo(s, p); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(12, 12);
+  t.anisotropy = 4;
+  return t;
+}
 
-canvas.addEventListener('touchstart', (e) => {
+const plate = new THREE.Mesh(
+  new THREE.CircleGeometry(PLATE_R, 96),
+  new THREE.MeshStandardMaterial({
+    map: gridTexture(),
+    color: 0xffffff,
+    roughness: 0.85,
+    metalness: 0.25,
+  })
+);
+plate.rotation.x = -Math.PI / 2;
+plate.receiveShadow = true;
+scene.add(plate);
+
+// glowing rim
+const rim = new THREE.Mesh(
+  new THREE.TorusGeometry(PLATE_R, 0.09, 8, 160),
+  new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.55 })
+);
+rim.rotation.x = -Math.PI / 2;
+rim.position.y = 0.02;
+scene.add(rim);
+
+// dark skirt under the plate so you can't see through the edge
+const skirt = new THREE.Mesh(
+  new THREE.CylinderGeometry(PLATE_R, PLATE_R * 0.9, 2.4, 96, 1, true),
+  new THREE.MeshStandardMaterial({ color: 0x0a0b16, roughness: 1, metalness: 0, side: THREE.DoubleSide })
+);
+skirt.position.y = -1.2;
+scene.add(skirt);
+
+// ── Props ──
+const props = new THREE.Group();
+scene.add(props);
+
+const accents = [0x00e5ff, 0xa855f7, 0xff6ec7, 0xff6b35];
+
+function addTower(x, z, h, accent) {
+  const w = 0.9 + Math.random() * 1.5;
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x121428, roughness: 0.7, metalness: 0.4 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), bodyMat);
+  body.position.set(x, h / 2, z);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  body.rotation.y = Math.random() * Math.PI;
+  props.add(body);
+
+  const strip = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 1.02, 0.06, w * 1.02),
+    new THREE.MeshBasicMaterial({ color: accent })
+  );
+  strip.position.set(x, h - 0.35, z);
+  strip.rotation.y = body.rotation.y;
+  props.add(strip);
+
+  const glow = new THREE.PointLight(accent, 0.7, 9, 2);
+  glow.position.set(x, h - 0.35, z);
+  props.add(glow);
+}
+
+for (let i = 0; i < 16; i++) {
+  const a = (i / 16) * Math.PI * 2 + Math.random() * 0.3;
+  const r = 9 + Math.random() * 12;
+  addTower(Math.cos(a) * r, Math.sin(a) * r, 2.2 + Math.random() * 6.5, accents[i % accents.length]);
+}
+
+// floating shards
+const shards = [];
+for (let i = 0; i < 26; i++) {
+  const geo = new THREE.TetrahedronGeometry(0.12 + Math.random() * 0.22);
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    color: accents[i % accents.length], transparent: true, opacity: 0.4, wireframe: true
+  }));
+  const a = Math.random() * Math.PI * 2;
+  const r = 5 + Math.random() * 18;
+  m.position.set(Math.cos(a) * r, 1.5 + Math.random() * 9, Math.sin(a) * r);
+  m.userData = { spin: (Math.random() - 0.5) * 0.6, bob: Math.random() * 6.28, baseY: m.position.y };
+  scene.add(m);
+  shards.push(m);
+}
+
+// ── Player state ──
+const player = {
+  obj: null,
+  mixer: null,
+  actions: {},
+  current: null,
+  yaw: 0,
+  speed: 0,
+  crouch: false,
+};
+
+// ── Camera state ──
+const cam = {
+  yaw: 0,
+  pitch: 0.30,
+  dist: 5.4,
+  target: new THREE.Vector3(0, 1.1, 0),
+  smoothTarget: new THREE.Vector3(0, 1.1, 0),
+};
+
+// ── Input ──
+const keys = Object.create(null);
+addEventListener('keydown', (e) => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === 'c' || e.key === 'C') player.crouch = !player.crouch;
+  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) e.preventDefault();
+});
+addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+// mouse drag → orbit
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' && running && e.clientX < window.innerWidth * 0.45) {
+    startStick(e);
+    return;
+  }
+  if (!running) return;
+  dragging = true;
+  lastX = e.clientX; lastY = e.clientY;
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (stick.active) { moveStick(e); return; }
+  if (!dragging) return;
+  cam.yaw -= (e.clientX - lastX) * 0.006;
+  cam.pitch = Math.max(-0.15, Math.min(1.1, cam.pitch + (e.clientY - lastY) * 0.004));
+  lastX = e.clientX; lastY = e.clientY;
+});
+addEventListener('pointerup', () => { dragging = false; endStick(); });
+addEventListener('pointercancel', () => { dragging = false; endStick(); });
+
+canvas.addEventListener('wheel', (e) => {
+  cam.dist = Math.max(2.6, Math.min(14, cam.dist + e.deltaY * 0.004));
   e.preventDefault();
-  const rect = canvas.getBoundingClientRect();
-  const touch = e.touches[0];
-  const mx = (touch.clientX - rect.left) / rect.width;
-  const my = (touch.clientY - rect.top) / rect.height;
-  const idx = hitTest(mx, my);
-  if (idx >= 0) selectedChar = idx;
 }, { passive: false });
 
-function hitTest(mx, my) {
-  const charW = W / (characters.length + 1);
-  const startX = charW;
-  const cardW = W * 0.16;
-  const cardH = H * 0.3;
-  const topY = H * 0.55;
-  for (let i = 0; i < characters.length; i++) {
-    const cx = startX + i * charW;
-    const left = cx - cardW / 2;
-    const right = cx + cardW / 2;
-    const top = topY - cardH / 2;
-    const bot = topY + cardH / 2;
-    if (mx * W >= left && mx * W <= right && my * H >= top && my * H <= bot) return i;
-  }
-  return -1;
+// touch joystick
+const stick = { active: false, id: null, ox: 0, oy: 0, vx: 0, vy: 0, max: 52 };
+
+function startStick(e) {
+  stick.active = true;
+  stick.id = e.pointerId;
+  stick.ox = e.clientX; stick.oy = e.clientY;
+  stick.vx = 0; stick.vy = 0;
+  stickEl.classList.add('on');
+  stickEl.style.left = e.clientX + 'px';
+  stickEl.style.top = e.clientY + 'px';
+  knobEl.style.transform = 'translate(-50%, -50%)';
+}
+function moveStick(e) {
+  if (e.pointerId !== stick.id) return;
+  let dx = e.clientX - stick.ox;
+  let dy = e.clientY - stick.oy;
+  const d = Math.hypot(dx, dy);
+  if (d > stick.max) { dx = dx / d * stick.max; dy = dy / d * stick.max; }
+  stick.vx = dx / stick.max;
+  stick.vy = dy / stick.max;
+  knobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+}
+function endStick() {
+  if (!stick.active) return;
+  stick.active = false;
+  stick.vx = stick.vy = 0;
+  stickEl.classList.remove('on');
 }
 
-// ─── Draw ───
-function draw(time) {
-  ctx.clearRect(0, 0, W, H);
+// ── Animation helper ──
+function play(name, fade = 0.22) {
+  const next = player.actions[name];
+  if (!next || player.current === next) return;
+  next.reset();
+  next.enabled = true;
+  next.setEffectiveWeight(1);
+  next.play();
+  if (player.current) player.current.crossFadeTo(next, fade, false);
+  player.current = next;
+}
 
-  // Background gradient
-  const grad = ctx.createRadialGradient(W * 0.5, H * 0.4, 0, W * 0.5, H * 0.4, W * 0.8);
-  grad.addColorStop(0, '#12121f');
-  grad.addColorStop(0.5, '#0a0a12');
-  grad.addColorStop(1, '#050508');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
+// ── Load character ──
+let running = false;
+const loader = new THREE.GLTFLoader();
 
-  pulse = Math.sin(time * 0.001) * 0.5 + 0.5;
+loader.load(
+  'assets/distorted-char-rigged.glb',
+  (gltf) => {
+    const root = gltf.scene;
+    root.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.frustumCulled = false;
+        const mat = o.material;
+        if (mat && mat.map) mat.map.encoding = THREE.sRGBEncoding;
+        if (mat) { mat.roughness = 0.82; mat.metalness = 0.02; }
+      }
+      if (o.isBone) o.frustumCulled = false;
+    });
+    scene.add(root);
+    player.obj = root;
 
-  // ─── Particles ───
-  for (const p of particles) {
-    p.x += p.speedX;
-    p.y += p.speedY;
-    if (p.x < 0) p.x = 1;
-    if (p.x > 1) p.x = 0;
-    if (p.y < 0) p.y = 1;
-    if (p.y > 1) p.y = 0;
-    ctx.fillStyle = `rgba(180,180,255,${p.alpha * (0.8 + 0.2 * pulse)})`;
-    ctx.beginPath();
-    ctx.arc(p.x * W, p.y * H, p.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // ─── Title ───
-  const titleY = H * 0.18;
-  // Glitch lines
-  glitchOffset = Math.sin(time * 0.003) * 4 + Math.sin(time * 0.007) * 2;
-  ctx.save();
-  // Glitch chromatic
-  ctx.font = `bold ${Math.min(W * 0.085, 85)}px monospace`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  // RGB glitch layers
-  ctx.fillStyle = 'rgba(255,0,80,0.3)';
-  ctx.fillText('DISTORTED', W / 2 + glitchOffset + 2, titleY + 2);
-  ctx.fillStyle = 'rgba(0,180,255,0.3)';
-  ctx.fillText('DISTORTED', W / 2 - glitchOffset - 2, titleY - 2);
-  ctx.fillStyle = '#fff';
-  ctx.fillText('DISTORTED', W / 2, titleY);
-
-  // Subtitle
-  ctx.font = `${Math.min(W * 0.018, 18)}px monospace`;
-  ctx.fillStyle = `rgba(180,180,255,${0.5 + 0.3 * pulse})`;
-  ctx.fillText('AN OPEN WORLD EXPLORATION GAME', W / 2, titleY + H * 0.055);
-
-  ctx.restore();
-
-  // ─── Characters ───
-  const charW = W / (characters.length + 1);
-  const startX = charW;
-  const cardY = H * 0.55;
-  const cardW = W * 0.16;
-  const cardH = H * 0.3;
-
-  for (let i = 0; i < characters.length; i++) {
-    const c = characters[i];
-    const cx = startX + i * charW;
-    const isSelected = i === selectedChar;
-    const isHovered = i === hoveredChar;
-    const scale = isSelected ? 1.15 : isHovered ? 1.05 : 1;
-    const bounce = isSelected ? Math.sin(time * 0.004 + i) * 4 : 0;
-
-    ctx.save();
-    ctx.translate(cx, cardY + bounce);
-
-    // Card background
-    const w = cardW * scale;
-    const h = cardH * scale;
-    const rx = w / 2;
-    const ry = h / 2;
-
-    ctx.shadowColor = isSelected ? c.glow : 'transparent';
-    ctx.shadowBlur = isSelected ? 30 : 0;
-
-    ctx.fillStyle = isSelected ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.04)';
-    ctx.strokeStyle = isSelected ? c.color : 'rgba(255,255,255,0.15)';
-    ctx.lineWidth = isSelected ? 2 : 1;
-    roundRect(-rx, -ry, w, h, 12);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.shadowBlur = 0;
-
-    // Character icon
-    const s = Math.min(W, H) * 0.05 * scale;
-    ctx.fillStyle = c.color;
-    c.body(ctx, 0, -ry * 0.15, s);
-
-    // Name
-    ctx.font = `bold ${Math.min(W * 0.025, 20) * scale}px monospace`;
-    ctx.fillStyle = isSelected ? c.color : '#ccc';
-    ctx.textAlign = 'center';
-    ctx.fillText(c.name, 0, ry * 0.5);
-
-    // Title
-    ctx.font = `${Math.min(W * 0.016, 13) * scale}px monospace`;
-    ctx.fillStyle = isSelected ? '#fff' : '#888';
-    ctx.fillText(c.title, 0, ry * 0.7);
-
-    // Desc (on hover or selected)
-    if (isSelected || isHovered) {
-      ctx.font = `${Math.min(W * 0.014, 11) * scale}px monospace`;
-      ctx.fillStyle = 'rgba(255,255,255,0.5)';
-      ctx.fillText(c.desc, 0, ry * 0.88);
+    player.mixer = new THREE.AnimationMixer(root);
+    for (const clip of gltf.animations) {
+      const act = player.mixer.clipAction(clip);
+      act.clampWhenFinished = false;
+      player.actions[clip.name] = act;
     }
+    play('Idle', 0);
+    player.current && player.current.play();
 
-    ctx.restore();
+    // reveal
+    loadEl.classList.add('done');
+    barFill.style.width = '100%';
+  },
+  (xhr) => {
+    if (xhr.total) barFill.style.width = Math.min(99, (xhr.loaded / xhr.total) * 100) + '%';
+  },
+  (err) => {
+    console.error('character load failed', err);
+    document.querySelector('#load .lbl').textContent = 'COULD NOT LOAD CHARACTER';
+  }
+);
+
+// ── Start ──
+document.getElementById('startBtn').addEventListener('click', () => {
+  menuEl.classList.add('hide');
+  running = true;
+  document.getElementById('hud').style.display = 'block';
+  // gentle intro camera push
+  cam.dist = 9;
+});
+
+// ── Resize ──
+addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ── Loop ──
+const clock = new THREE.Clock();
+let elapsed = 0;
+
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  elapsed += dt;
+
+  if (running && player.obj) updatePlayer(dt);
+  updateCamera(dt);
+
+  for (const s of shards) {
+    s.rotation.x += s.userData.spin * dt;
+    s.rotation.y += s.userData.spin * 0.7 * dt;
+    s.position.y = s.userData.baseY + Math.sin(elapsed * 0.9 + s.userData.bob) * 0.5;
   }
 
-  // ─── Start Button ───
-  const btnW = W * 0.22;
-  const btnH = H * 0.07;
-  const btnX = W / 2;
-  const btnY = H * 0.88;
-  const btnPulse = Math.sin(time * 0.002) * 0.08 + 1;
+  rim.material.opacity = 0.42 + Math.sin(elapsed * 1.6) * 0.16;
+  rimA.intensity = 1.9 + Math.sin(elapsed * 1.2) * 0.5;
+  rimB.intensity = 1.9 + Math.cos(elapsed * 1.05) * 0.5;
 
-  ctx.save();
-  ctx.translate(btnX, btnY);
-
-  const gradBtn = ctx.createLinearGradient(-btnW / 2, -btnH / 2, btnW / 2, btnH / 2);
-  gradBtn.addColorStop(0, characters[selectedChar].color);
-  gradBtn.addColorStop(1, characters[selectedChar].glow);
-  ctx.fillStyle = gradBtn;
-  ctx.shadowColor = characters[selectedChar].glow;
-  ctx.shadowBlur = 20 * btnPulse;
-
-  roundRect(-btnW / 2 * btnPulse, -btnH / 2, btnW * btnPulse, btnH, 8);
-  ctx.fill();
-
-  ctx.shadowBlur = 0;
-  ctx.font = `bold ${Math.min(W * 0.025, 22)}px monospace`;
-  ctx.fillStyle = '#fff';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('▶  START GAME', 0, 2);
-
-  ctx.restore();
-
-  // ─── Controls hint ───
-  ctx.font = `${Math.min(W * 0.013, 11)}px monospace`;
-  ctx.fillStyle = 'rgba(255,255,255,0.2)';
-  ctx.textAlign = 'center';
-  ctx.fillText('Click a character to select · Click START to begin', W / 2, H * 0.97);
-
-  requestAnimationFrame(draw);
+  if (player.mixer) player.mixer.update(dt);
+  renderer.render(scene, camera);
 }
 
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
+function updatePlayer(dt) {
+  // gather input
+  let ix = 0, iz = 0;
+  if (keys['w'] || keys['arrowup']) iz -= 1;
+  if (keys['s'] || keys['arrowdown']) iz += 1;
+  if (keys['a'] || keys['arrowleft']) ix -= 1;
+  if (keys['d'] || keys['arrowright']) ix += 1;
+  if (stick.active) { ix += stick.vx; iz += stick.vy; }
+
+  const mag = Math.min(1, Math.hypot(ix, iz));
+  const running_ = !!(keys['shift'] || keys['shiftleft'] || keys['shiftright']);
+
+  // world-space direction relative to camera yaw
+  let wx = 0, wz = 0;
+  if (mag > 0.08) {
+    const n = Math.hypot(ix, iz) || 1;
+    const nx = ix / n, nz = iz / n;
+    const cos = Math.cos(cam.yaw), sin = Math.sin(cam.yaw);
+    wx = nx * cos + nz * sin;
+    wz = -nx * sin + nz * cos;
+  }
+
+  const maxSpeed = player.crouch ? 1.05 : running_ ? 4.6 : 1.85;
+  const targetSpeed = mag > 0.08 ? maxSpeed * mag : 0;
+
+  // smooth speed
+  player.speed += (targetSpeed - player.speed) * Math.min(1, dt * 9);
+  if (player.speed < 0.02) player.speed = 0;
+
+  if (mag > 0.08) {
+    const targetYaw = Math.atan2(wx, wz);
+    let d = targetYaw - player.yaw;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    player.yaw += d * Math.min(1, dt * 11);
+  }
+
+  const dMove = player.speed * dt;
+  const px = player.obj.position.x + Math.sin(player.yaw) * dMove;
+  const pz = player.obj.position.z + Math.cos(player.yaw) * dMove;
+
+  // keep inside plate
+  const r = Math.hypot(px, pz);
+  if (r < PLATE_R - 0.8) {
+    player.obj.position.x = px;
+    player.obj.position.z = pz;
+  }
+
+  player.obj.rotation.y = player.yaw;
+
+  // state machine
+  let name;
+  if (player.crouch) name = player.speed > 0.15 ? 'CrouchWalk' : 'CrouchIdle';
+  else if (player.speed > 2.6) name = 'Run';
+  else if (player.speed > 0.15) name = 'Walk';
+  else name = 'Idle';
+
+  play(name);
+  if (player.current) {
+    // tie playback rate loosely to speed so feet don't skate
+    if (name === 'Walk') player.current.timeScale = THREE.MathUtils.clamp(player.speed / 1.85, 0.6, 1.7);
+    else if (name === 'Run') player.current.timeScale = THREE.MathUtils.clamp(player.speed / 4.6, 0.7, 1.4);
+    else if (name === 'CrouchWalk') player.current.timeScale = THREE.MathUtils.clamp(player.speed / 1.05, 0.6, 1.5);
+    else player.current.timeScale = 1;
+  }
+
+  cam.target.set(player.obj.position.x, player.obj.position.y + 1.15, player.obj.position.z);
 }
 
-requestAnimationFrame(draw);
+function updateCamera(dt) {
+  cam.smoothTarget.lerp(cam.target, Math.min(1, dt * 8));
+
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const dx = Math.sin(cam.yaw) * cam.dist * cp;
+  const dz = Math.cos(cam.yaw) * cam.dist * cp;
+  const dy = cam.dist * sp + 0.6;
+
+  camera.position.set(
+    cam.smoothTarget.x + dx,
+    cam.smoothTarget.y + dy,
+    cam.smoothTarget.z + dz
+  );
+  camera.lookAt(cam.smoothTarget);
+}
+
+tick();
 </script>
 </body>
 </html>
