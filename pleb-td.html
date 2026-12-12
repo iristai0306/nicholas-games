@@ -86,6 +86,27 @@
     box-shadow:0 8px 24px rgba(30,200,120,.35)}
   .big:active{transform:scale(.97)}
   .big.alt{background:linear-gradient(180deg,#3a8fe0,#1f63b0);box-shadow:0 8px 24px rgba(60,150,230,.3)}
+  /* ---------- map chooser ---------- */
+  .panel.maps{max-width:520px}
+  .mapList{display:flex;flex-direction:column;gap:10px;margin:14px 0 4px}
+  .mapCard{display:flex;align-items:center;gap:13px;text-align:left;cursor:pointer;
+    background:rgba(15,28,46,.72);border:1px solid rgba(120,190,255,.22);
+    border-radius:14px;padding:11px 13px;font-family:inherit;color:inherit;width:100%;
+    transition:border-color .18s,background .18s,transform .12s;
+    -webkit-tap-highlight-color:transparent}
+  .mapCard:hover,.mapCard:active{border-color:rgba(140,220,255,.72);background:rgba(24,46,74,.86)}
+  .mapCard:active{transform:scale(.985)}
+  .mapCard.on{border-color:#63e8ff;box-shadow:0 0 0 1px rgba(99,232,255,.45),0 0 22px rgba(60,180,255,.28)}
+  .mapPrev{flex:0 0 auto;width:74px;height:52px;border-radius:9px;
+    background:radial-gradient(circle at 50% 40%,#12253c,#080f1a);
+    border:1px solid rgba(90,160,220,.28);overflow:hidden}
+  .mapPrev svg{display:block;width:100%;height:100%}
+  .mapTxt{flex:1 1 auto;min-width:0}
+  .mapTxt b{display:block;font-size:15px;letter-spacing:1.6px;color:#cfe9ff}
+  .mapTxt span{display:block;margin-top:3px;font-size:11.5px;line-height:1.35;color:#9dbbd8}
+  .mapGo{flex:0 0 auto;font-size:11px;font-weight:900;letter-spacing:1.6px;color:#8fe6ff;
+    border:1px solid rgba(120,220,255,.42);border-radius:999px;padding:6px 11px}
+  .mapCard.on .mapGo{background:rgba(40,180,255,.22);color:#fff}
   /* ---------- start menu ---------- */
   .panel.start{max-width:520px;padding:20px 22px 22px}
   .hero{margin:0 0 12px;border-radius:14px;overflow:hidden;border:1px solid rgba(120,190,255,.22);
@@ -717,6 +738,14 @@
   </div>
 </div>
 
+<div class="ov hide" id="ovMap">
+  <div class="panel maps">
+    <h2>CHOOSE A MAP</h2>
+    <div class="mapList" id="mapList"></div>
+    <button class="big alt" id="mapBack">BACK</button>
+  </div>
+</div>
+
 <div class="ov hide" id="ovHow">
   <div class="panel">
     <h2>HOW TO PLAY</h2>
@@ -829,20 +858,56 @@ const TILE = 1.42, COLS = 12, ROWS = 9;
 const MODEL_BASE = "pleb-td/models/";
 const MODEL_H = 1.52;   // world height of a scale-1.0 pleb
 
-// ---------------- path (grid cells, in order) ----------------
-const PATH_SEGMENTS = [
-  [[0,7],[7,7]],
-  [[7,7],[7,5]],
-  [[7,5],[2,5]],
-  [[2,5],[2,2]],
-  [[2,2],[9,2]],
-  [[9,2],[9,7]],
-  [[9,7],[11,7]]
-];
+// ---------------- maps (each is a list of straight grid segments) -------------
+// The path expands into cells in order: first cell = spawn, last cell = core.
+const MAPS = {
+  outpost: {
+    name:"OUTPOST",
+    blurb:"Long switchbacks. Pads on both sides of every lane.",
+    segs:[
+      [[0,7],[7,7]],
+      [[7,7],[7,5]],
+      [[7,5],[2,5]],
+      [[2,5],[2,2]],
+      [[2,2],[9,2]],
+      [[9,2],[9,7]],
+      [[9,7],[11,7]]
+    ]
+  },
+  coiled: {
+    name:"COILED",
+    blurb:"Two hard bends. Short path, brutal stacking.",
+    segs:[
+      [[0,0],[0,8]],
+      [[0,8],[11,8]],
+      [[11,8],[11,5]],
+      [[11,5],[3,5]],
+      [[3,5],[3,2]],
+      [[3,2],[9,2]]
+    ]
+  },
+  spiral: {
+    name:"SPIRAL",
+    blurb:"Wraps itself twice. Longest run, spread your plebs thin.",
+    segs:[
+      [[0,0],[11,0]],
+      [[11,0],[11,8]],
+      [[11,8],[0,8]],
+      [[0,8],[0,3]],
+      [[0,3],[8,3]],
+      [[8,3],[8,6]],
+      [[8,6],[3,6]]
+    ]
+  }
+};
+const MAP_ORDER = ["outpost","coiled","spiral"];
+const MAP_KEY_STORE = "plebtd_map";
+let MAP_KEY = "outpost";
+let PATH_SEGMENTS = MAPS[MAP_KEY].segs;
 
-function expandPath(){
+function expandPath(segs){
   const cells = [];
-  for(const [[c0,r0],[c1,r1]] of PATH_SEGMENTS){
+  for(const [[c0,r0],[c1,r1]] of segs){
     const dc = Math.sign(c1-c0), dr = Math.sign(r1-r0);
     const steps = Math.abs(c1-c0) + Math.abs(r1-r0);
     for(let i=0;i<=steps;i++){
@@ -853,8 +918,8 @@ function expandPath(){
   }
   return cells;
 }
-const PATH_CELLS = expandPath();
-const PATH_KEY = new Set(PATH_CELLS.map(([c,r])=>c+","+r));
+let PATH_CELLS = expandPath(PATH_SEGMENTS);
+let PATH_KEY = new Set(PATH_CELLS.map(([c,r])=>c+","+r));
 
 const gx = c => (c - (COLS-1)/2) * TILE;
 const gz = r => (r - (ROWS-1)/2) * TILE;
@@ -1394,16 +1459,22 @@ function zoomBy(factor){
 const boardGroup = new THREE.Group();
 let pads = [];          // {c,r,mesh,ring,tower}
 let pathMeshes = [];
+let groundMesh = null;
 
 function buildBoard(){
+  // rebuild in place — the board swaps when the player picks another map
+  while(boardGroup.children.length) boardGroup.remove(boardGroup.children[0]);
+  pads = []; pathMeshes = [];
   scene.add(boardGroup);
 
-  // base ground
-  const groundMat = new THREE.MeshStandardMaterial({color:0x070c15, roughness:0.96, metalness:0.02});
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), groundMat);
-  ground.rotation.x = -Math.PI/2;
-  ground.position.y = -0.06;
-  scene.add(ground);
+  // base ground (once — it never changes with the map)
+  if(!groundMesh){
+    const groundMat = new THREE.MeshStandardMaterial({color:0x070c15, roughness:0.96, metalness:0.02});
+    groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), groundMat);
+    groundMesh.rotation.x = -Math.PI/2;
+    groundMesh.position.y = -0.06;
+    scene.add(groundMesh);
+  }
 
   // tile grid (subtle)
   const tileGeo = new THREE.BoxGeometry(TILE*0.90, 0.08, TILE*0.90);
@@ -1481,12 +1552,31 @@ function buildBoard(){
   scene.add(coreG);
   window.__core = core;
   window.__coreHalo = halo;
+  window.__coreGroup = coreG;
+
+  rebuildWaypoints();
 }
 
 /* ============================================================
    Waypoints in world space
    ============================================================ */
-const WAYPOINTS = PATH_CELLS.map(([c,r])=>new THREE.Vector3(gx(c), 0.10, gz(r)));
+let WAYPOINTS = [];
+function rebuildWaypoints(){
+  WAYPOINTS = PATH_CELLS.map(([c,r])=>new THREE.Vector3(gx(c), 0.10, gz(r)));
+}
+
+// Switch the board to another map: recompute the path, then rebuild the board.
+function applyMap(key){
+  if(!MAPS[key]) return false;
+  MAP_KEY = key;
+  PATH_SEGMENTS = MAPS[key].segs;
+  PATH_CELLS = expandPath(PATH_SEGMENTS);
+  PATH_KEY = new Set(PATH_CELLS.map(([c,r])=>c+","+r));
+  if(window.__coreGroup) scene.remove(window.__coreGroup);
+  buildBoard();
+  try{ localStorage.setItem(MAP_KEY_STORE, key); }catch(e){}
+  return true;
+}
 
 /* ============================================================
    Game state
@@ -2575,6 +2665,61 @@ function refreshBestPill(){
   else el.hidden = true;
 }
 
+/* ============================================================
+   Map picker
+   ============================================================ */
+// Tiny top-down preview of a map's path, drawn as an SVG grid.
+function mapPreviewSVG(key){
+  const cells = expandPath(MAPS[key].segs);
+  const w = 74 / COLS, h = 52 / ROWS;
+  const rects = cells.map(([c,r])=>
+    `<rect x="${(c*w).toFixed(2)}" y="${(r*h).toFixed(2)}" width="${(w+0.4).toFixed(2)}" height="${(h+0.4).toFixed(2)}" fill="#3f8fc4"/>`
+  ).join("");
+  const [sc,sr] = cells[0], [ec,er] = cells[cells.length-1];
+  return `<svg viewBox="0 0 74 52" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    ${rects}
+    <circle cx="${(sc*w+w/2).toFixed(2)}" cy="${(sr*h+h/2).toFixed(2)}" r="2.6" fill="#8fffa8"/>
+    <circle cx="${(ec*w+w/2).toFixed(2)}" cy="${(er*h+h/2).toFixed(2)}" r="2.9" fill="#63e8ff"/>
+  </svg>`;
+}
+
+function openMapPicker(){
+  const list = document.getElementById("mapList");
+  list.innerHTML = "";
+  MAP_ORDER.forEach(k=>{
+    const m = MAPS[k];
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "mapCard" + (k === MAP_KEY ? " on" : "");
+    el.dataset.map = k;
+    el.innerHTML = `<div class="mapPrev">${mapPreviewSVG(k)}</div>
+      <div class="mapTxt"><b>${m.name}</b><span>${m.blurb}</span></div>
+      <div class="mapGo">${k === MAP_KEY ? "SELECTED" : "PLAY"}</div>`;
+    el.addEventListener("click", ()=>{
+      SFX.unlock();
+      document.getElementById("ovMap").classList.add("hide");
+      document.getElementById("ovStart").classList.add("hide");
+      if(!applyMap(k)) return;
+      resetView();
+      startGame();
+      showTip(m.name + " — " + m.blurb, 2400);
+    });
+    list.appendChild(el);
+  });
+  document.getElementById("ovStart").classList.add("hide");
+  document.getElementById("ovMap").classList.remove("hide");
+}
+
+function loadSavedMap(){
+  let k = "outpost";
+  try{ k = localStorage.getItem(MAP_KEY_STORE) || "outpost"; }catch(e){}
+  if(!MAPS[k]) k = "outpost";
+  MAP_KEY = k;
+  PATH_SEGMENTS = MAPS[k].segs;
+  PATH_CELLS = expandPath(PATH_SEGMENTS);
+  PATH_KEY = new Set(PATH_CELLS.map(([c,r])=>c+","+r));
+}
+
 function buildTray(){
   const tray = document.getElementById("tray");
   tray.innerHTML = "";
@@ -2750,6 +2895,8 @@ function startGame(){
   document.getElementById("ovOver").classList.add("hide");
   document.getElementById("ovPause").classList.add("hide");
   document.getElementById("ovShop").classList.add("hide");
+  document.getElementById("ovMap").classList.add("hide");
+  document.getElementById("overTitle").textContent = "CORE LOST";
   buildTray();
   updateHUD();
   flashBanner("DEFEND THE CORE");
@@ -2860,7 +3007,11 @@ function wireUI(){
     startWave();
   });
 
-  document.getElementById("startBtn").addEventListener("click", ()=>{ SFX.unlock(); startGame(); });
+  document.getElementById("startBtn").addEventListener("click", ()=>{ SFX.unlock(); openMapPicker(); });
+  document.getElementById("mapBack").addEventListener("click", ()=>{
+    document.getElementById("ovMap").classList.add("hide");
+    document.getElementById("ovStart").classList.remove("hide");
+  });
   document.getElementById("howBtn").addEventListener("click", ()=>{
     document.getElementById("ovHow").classList.remove("hide");
   });
@@ -2949,6 +3100,7 @@ function boot(){
   loadPack();
   loadProf();
   syncProfChrome();
+  loadSavedMap();
   buildBoard();
   buildTray();
   renderRoster();
