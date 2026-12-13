@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0d1524">
 <title>PTD — Pleb Tower Defence</title>
@@ -1344,13 +1347,105 @@ let LEADER = { endless:[], level:[], damage:[], blep:[] };
 // One public record shared by everyone who opens the game. Local storage stays
 // the source of truth when offline; every sync merges, never overwrites.
 const CLOUD = {
-  id: "ff808181a2289a8e01a26d0eb1fb0871",
-  base: "https://api.restful-api.dev/objects",
   status: "idle",     // idle | syncing | ok | offline
   note: ""
 };
 
-function cloudUrl(){ return CLOUD.base + "/" + CLOUD.id; }
+// Cloud board runs on public MQTT brokers (same approach as plebania) because a
+// REST API with a 50-requests-per-day cap gets exhausted by a single long run.
+// One retained topic per player per board: nobody can clobber anyone else's row.
+const MQTT_CFG = {
+  lib: "https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js",
+  // Only this broker reliably KEEPS retained messages (verified 14 Dec: HiveMQ
+  // retained, EMQX did not, mosquitto timed out). Board data is only durable on
+  // it, so it is required, not just preferred.
+  primary: "wss://broker.hivemq.com:8884/mqtt",
+  extra: ["wss://broker.emqx.io:8084/mqtt", "wss://test.mosquitto.org:8081/mqtt"],
+  base: "plebtd/v2/boards/"        // <base><cat>/<player>
+};
+const MQTT_ST = { pool:[], ready:false, connecting:null };
+
+function liveClients(){ return MQTT_ST.pool.filter(c=>c && c.connected); }
+
+function topicFor(cat, name){
+  return MQTT_CFG.base + cat + "/" + encodeURIComponent(String(name || "PLEB"));
+}
+
+function loadMqttLib(){
+  return new Promise((resolve, reject)=>{
+    if(window.mqtt) return resolve();
+    const s = document.createElement("script");
+    s.src = MQTT_CFG.lib;
+    s.onload = ()=>resolve();
+    s.onerror = ()=>reject(new Error("mqtt lib failed"));
+    document.head.appendChild(s);
+  });
+}
+
+function connectBroker(url){
+  return new Promise((resolve, reject)=>{
+    let settled = false, c = null;
+    try{
+      c = window.mqtt.connect(url, {
+        connectTimeout: 8000, reconnectPeriod: 4000,
+        clientId: "plebtd_" + Math.random().toString(36).slice(2, 10)
+      });
+    }catch(e){ reject(e); return; }
+    const ok  = ()=>{ if(settled) return; settled = true; resolve(c); };
+    const bad = ()=>{ if(settled) return; settled = true; try{ c.end(true); }catch(e){} reject(new Error("timeout")); };
+    c.on("connect", ok);
+    c.on("error", ()=>{});
+    setTimeout(bad, 9000);
+  });
+}
+
+// a retained row arrived from the broker: merge it into the local board
+function onBoardMessage(topic, payload){
+  if(typeof topic !== "string" || topic.indexOf(MQTT_CFG.base) !== 0) return;
+  const rest = topic.slice(MQTT_CFG.base.length);
+  const slash = rest.indexOf("/");
+  if(slash < 0) return;
+  const cat = rest.slice(0, slash);
+  if(!BOARDS[cat]) return;
+  const raw = payload.toString();
+  if(!raw) return;                       // empty payload = that player cleared their row
+  let e = null;
+  try{ e = JSON.parse(raw); }catch(_){ return; }
+  if(!e || typeof e.value !== "number") return;
+  e.name = String(e.name || decodeURIComponent(rest.slice(slash + 1))).slice(0, 14);
+  mergeAll({ [cat]: [e] });
+  saveBoard();
+  renderBoard();
+}
+
+async function ensureMQTT(){
+  if(MQTT_ST.ready && liveClients().length) return MQTT_ST.pool;
+  if(MQTT_ST.connecting) return MQTT_ST.connecting;
+  MQTT_ST.connecting = (async ()=>{
+    await loadMqttLib();
+    // PRIMARY is required — see MQTT_CFG note. Without it rows are not kept.
+    let primary = null;
+    try{ primary = await connectBroker(MQTT_CFG.primary); }catch(e){ primary = null; }
+    if(!primary) throw new Error("primary broker unavailable");
+    primary.on("message", onBoardMessage);
+    primary.subscribe(MQTT_CFG.base + "+/+", { qos: 1 });
+    MQTT_ST.pool = [primary];
+    MQTT_ST.ready = true;
+    // extras are a bonus copy; never required, never block the board
+    MQTT_CFG.extra.forEach(url=>{
+      connectBroker(url).then(c=>{
+        try{ c._url = url; }catch(e){}
+        c.on("message", onBoardMessage);
+        c.subscribe(MQTT_CFG.base + "+/+", { qos: 1 });
+        if(!MQTT_ST.pool.includes(c)) MQTT_ST.pool.push(c);
+      }).catch(()=>{});
+    });
+    primary.on("close", ()=>{ if(!liveClients().length) MQTT_ST.ready = false; });
+    return MQTT_ST.pool;
+  })();
+  try{ return await MQTT_ST.connecting; }
+  finally{ MQTT_ST.connecting = null; }
+}
 
 function boardEntryKey(cat, e){
   // every board holds ONE row per player now, so merge on the name alone;
@@ -1404,20 +1499,30 @@ async function cloudSync(){
   cloudBusy = true;
   setCloudStatus("syncing", "syncing…");
   try{
-    // read the latest, merge it in, then write the merged result back
-    const got = await fetch(cloudUrl() + "?t=" + Date.now(), { cache:"no-store" });
-    if(!got.ok) throw new Error("read " + got.status);
-    const j = await got.json();
-    mergeAll((j && j.data) || null);
-    saveBoard();
-
-    const put = await fetch(cloudUrl(), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "pleb-td-leaderboard", data: LEADER })
+    await ensureMQTT();
+    const conns = liveClients();
+    if(!conns.length) throw new Error("offline");
+    // publish ONLY my own rows — one retained topic per player per board, so a
+    // sync can never overwrite or drop somebody else's record
+    const mine = PROF.name || "PLEB";
+    const jobs = [];
+    BOARD_ORDER.forEach(cat=>{
+      const entry = (LEADER[cat] || []).find(e=>e.name === mine);
+      if(!entry) return;
+      const payload = JSON.stringify(entry);
+      const topic = topicFor(cat, mine);
+      conns.forEach(c=>{
+        jobs.push(new Promise(resolve=>{
+          let done = false;
+          const fin = ()=>{ if(!done){ done = true; resolve(); } };
+          try{ c.publish(topic, payload, { retain:true, qos:1 }, ()=>fin()); }
+          catch(e){ fin(); }
+          setTimeout(fin, 4000);          // never hang the UI on a dead socket
+        }));
+      });
     });
-    if(!put.ok) throw new Error("write " + put.status);
-    setCloudStatus("ok", "live — shared with everyone");
+    await Promise.all(jobs);
+    setCloudStatus("ok", jobs.length ? "live — shared with every player" : "live — nothing to post yet");
   }catch(err){
     setCloudStatus("offline", "offline — saved on this device only");
   }finally{
