@@ -143,6 +143,12 @@
   .adminStats{margin-top:8px;font-size:10px;color:#8fb2d4;line-height:1.6;
     background:rgba(10,18,30,.7);border:1px solid rgba(120,190,255,.14);
     border-radius:9px;padding:8px 10px;font-family:ui-monospace,monospace;white-space:pre-wrap}
+  .adminWarn{margin-top:7px;font-size:10.5px;font-weight:800;letter-spacing:.3px;
+    padding:7px 10px;border-radius:9px;text-align:center;
+    background:rgba(40,140,90,.18);border:1px solid rgba(90,230,150,.35);color:#8df0b4}
+  .adminWarn.dirty{background:rgba(180,70,40,.22);border-color:rgba(255,140,90,.45);color:#ffb08a}
+  .abtn.clean{width:100%;margin-top:6px;background:rgba(30,120,80,.28);
+    border-color:rgba(90,230,150,.4);color:#9df3c0}
   /* ---------- map chooser ---------- */
   .panel.maps{max-width:520px}
   .mapList{display:flex;flex-direction:column;gap:10px;margin:14px 0 4px}
@@ -910,6 +916,17 @@
         <button class="abtn tog" data-adm="showstats">LIVE STATS</button>
       </div>
     </div>
+    <div class="adminSec">
+      <i>OP MODE (STACKS)</i>
+      <div class="adminGrid">
+        <button class="abtn tog" data-adm="dmg2">DAMAGE x2</button>
+        <button class="abtn tog" data-adm="dmg10">DAMAGE x10</button>
+        <button class="abtn tog" data-adm="rate3">FIRE RATE x3</button>
+        <button class="abtn tog" data-adm="range2">RANGE x2</button>
+      </div>
+      <div class="adminWarn" id="adminWarn">Admin is OFF — this run counts.</div>
+      <button class="abtn clean" data-adm="cleanrun">CLEAN RUN (make this run count)</button>
+    </div>
     <div class="adminStats" id="adminStats"></div>
     <button class="big alt" id="adminClose">CLOSE</button>
   </div>
@@ -1457,6 +1474,13 @@ function recordRun(){
   if(G.recorded) return out;          // never bank the same run twice
   G.recorded = true;
 
+  // If admin tools were used at any point this run, it must never reach the
+  // leaderboard or the lifetime stats — otherwise testing pollutes real scores.
+  if(ADMIN.dirty){
+    out.dirty = true;
+    return out;
+  }
+
   // lifetime damage accumulates across every run
   PROF.totalDamage = Math.max(0, (PROF.totalDamage || 0) + Math.max(0, Math.round(G.damage)));
   if(G.damage > (PROF.bestDamage || 0)) PROF.bestDamage = Math.round(G.damage);
@@ -1470,6 +1494,14 @@ function recordRun(){
   // push the fresh result to the shared board in the background
   cloudSync();
   return out;
+}
+
+// Every admin action funnels through here so the run is flagged as tainted.
+function markDirty(why){
+  if(!ADMIN.dirty){
+    ADMIN.dirty = true;
+    showTip("Admin used \u2014 this run won't count on the leaderboard", 2400);
+  }
 }
 
 function syncProfChrome(){
@@ -1637,7 +1669,18 @@ function syncAdminButtons(){
     if(k === "freebuild") b.classList.toggle("on", !!ADMIN.freebuild);
     if(k === "fast") b.classList.toggle("on", G.speed === 3);
     if(k === "showstats") b.classList.toggle("on", !!ADMIN.showstats);
+    if(k === "dmg2") b.classList.toggle("on", ADMIN.dmgMul >= 2);
+    if(k === "dmg10") b.classList.toggle("on", ADMIN.dmgMul >= 10);
+    if(k === "rate3") b.classList.toggle("on", ADMIN.rateMul === 3);
+    if(k === "range2") b.classList.toggle("on", ADMIN.rangeMul === 2);
   });
+  const warn = document.getElementById("adminWarn");
+  if(warn){
+    warn.classList.toggle("dirty", !!ADMIN.dirty);
+    warn.textContent = ADMIN.dirty
+      ? "\u26a0 This run is TAINTED \u2014 it will NOT go on the leaderboard."
+      : "Admin is OFF \u2014 this run counts normally.";
+  }
 }
 
 function renderAdminStats(){
@@ -1647,7 +1690,9 @@ function renderAdminStats(){
     `gold ${Math.floor(G.gold)}  lives ${G.lives}  wave ${G.wave}\n` +
     `mode ${G.mode}  speed ${G.speed}x  running ${G.running}  paused ${G.paused}\n` +
     `towers ${towers.length}  enemies ${enemies.length}  damage ${Math.round(G.damage)}\n` +
-    `god ${ADMIN.god}  freebuild ${ADMIN.freebuild}`;
+    `god ${ADMIN.god}  freebuild ${ADMIN.freebuild}\n` +
+    `dmg x${ADMIN.dmgMul}  rate x${ADMIN.rateMul}  range x${ADMIN.rangeMul}\n` +
+    `run counts on board: ${ADMIN.dirty ? "NO (admin used)" : "YES"}`;
 }
 
 // clear every live enemy without paying out gold
@@ -1690,6 +1735,8 @@ function adminAddWave(n){
 
 function adminHandle(key){
   SFX.ui();
+  // every panel action except pure UI toggles taints the run
+  if(!["showstats", "cleanrun"].includes(key)) markDirty(key);
   switch(key){
     case "gold1":  G.gold += 1000;  break;
     case "gold2":  G.gold += 10000; break;
@@ -1712,6 +1759,20 @@ function adminHandle(key){
     case "nuke": adminKillAll(); break;
     case "heal": G.lives = 20; break;
     case "win": if(!G.over) winGame(); break;
+
+    // ---- OP multipliers ----
+    case "dmg2":   ADMIN.dmgMul = ADMIN.dmgMul === 2 ? 1 : 2; break;
+    case "dmg10":  ADMIN.dmgMul = ADMIN.dmgMul === 10 ? 1 : 10; break;
+    case "rate3":  ADMIN.rateMul = ADMIN.rateMul === 3 ? 1 : 3; break;
+    case "range2": ADMIN.rangeMul = ADMIN.rangeMul === 2 ? 1 : 2; break;
+    case "cleanrun":
+      // wipe the taint AND the OP multipliers so this run can count legitimately
+      ADMIN.dirty = false;
+      ADMIN.dmgMul = 1; ADMIN.rateMul = 1; ADMIN.rangeMul = 1;
+      ADMIN.god = false; ADMIN.freebuild = false;
+      G.damage = 0;               // stats earned while OP are not legitimate
+      showTip("Clean run \u2014 admin off, this run will count", 2200);
+      break;
     case "god":
       ADMIN.god = !ADMIN.god;
       showTip(ADMIN.god ? "GOD MODE ON — core can't be lost" : "GOD MODE OFF", 1600);
@@ -2467,7 +2528,13 @@ const G = {
 };
 
 // ---- admin / testing toggles (dev only, never persisted) ----
-const ADMIN = { god:false, freebuild:false, showstats:false };
+const ADMIN = {
+  god:false, freebuild:false, showstats:false,
+  dirty:false,      // this run was touched by admin => never touches the leaderboard
+  dmgMul:1,         // tower damage multiplier
+  rateMul:1,        // fire rate multiplier
+  rangeMul:1        // range multiplier
+};
 const AUTO_WAVE_DELAY = 3.0;   // seconds of build time between waves
 
 const enemies = [];const towers = [];
@@ -2654,6 +2721,8 @@ function spawnEnemy(typeKey, hpMul, spdMul, goldMul){
 
 function damageEnemy(e, dmg){
   if(e.dead) return;
+  // OP multiplier lives here so it covers melee, beam and projectile hits alike
+  if(ADMIN.dmgMul > 1) dmg *= ADMIN.dmgMul;
   const applied = Math.min(dmg, Math.max(0, e.hp));
   G.damage += applied;
   e.hp -= dmg;
@@ -2950,7 +3019,7 @@ function update(dt){
     if(t.cool > 0) continue;
 
     // find target: furthest along path within range
-    const range = t.def.range * TILE;
+    const range = t.def.range * TILE * ADMIN.rangeMul;
     let best = null, bestProg = -1;
     for(const e of enemies){
       if(e.dead) continue;
@@ -2963,7 +3032,7 @@ function update(dt){
     }
     if(best){
       fire(t, best);
-      t.cool = 1 / t.def.rate;
+      t.cool = 1 / (t.def.rate * ADMIN.rateMul);
       // lean slightly toward the target, keep facing the camera
       const ang = Math.atan2(best.holder.position.x - t.holder.position.x, best.holder.position.z - t.holder.position.z);
       let rel = ang;
@@ -3895,6 +3964,9 @@ function startGame(){
 
   G.gold = 220; G.lives = 20; G.wave = 0; G.score = 0;
   G.damage = 0; G.peakGold = 220; G.recorded = false;
+  // NOTE: admin taint is deliberately NOT reset here. If admin was touched
+  // before starting (e.g. OP damage from the menu) this run must stay tainted.
+  // It clears only when the run ends (leaveMatch) or via the CLEAN RUN button.
   G.running = true; G.paused = false; G.over = false;
   G.autoPaused = false;
   G.endless = G.mode === "endless";
@@ -3937,6 +4009,9 @@ function leaveMatch(){
   towers.forEach(t=>boardGroup.remove(t.holder)); towers.length = 0;
   G.wave = 0; G.gold = 220; G.lives = 20; G.score = 0;
   G.damage = 0; G.peakGold = 220;
+  // run is over, so the taint clears for the NEXT run
+  ADMIN.dirty = false;
+  ADMIN.dmgMul = 1; ADMIN.rateMul = 1; ADMIN.rangeMul = 1;
   pads.forEach(p=>{ p.tower = null; p.ring.material.opacity = 0.42; });
   document.getElementById("pauseBtn").classList.remove("on");
   document.getElementById("ovPause").classList.add("hide");
