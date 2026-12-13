@@ -1353,10 +1353,9 @@ const CLOUD = {
 function cloudUrl(){ return CLOUD.base + "/" + CLOUD.id; }
 
 function boardEntryKey(cat, e){
-  // cumulative boards hold one row per player; the rest are run history
-  return BOARDS[cat] && BOARDS[cat].cumulative
-    ? "c:" + e.name
-    : "r:" + e.name + "|" + e.value + "|" + (e.tie||0) + "|" + (e.at||0);
+  // every board holds ONE row per player now, so merge on the name alone;
+  // otherwise a cloud merge re-adds an older/duplicate row for the same name
+  return "p:" + e.name;
 }
 
 function clampBoard(list){
@@ -1376,7 +1375,10 @@ function mergeBoard(cat, a, b){
   [...a, ...b].forEach(e=>{
     const k = boardEntryKey(cat, e);
     const cur = map.get(k);
-    if(!cur || e.value > cur.value) map.set(k, e);
+    if(!cur) { map.set(k, e); return; }
+    const better = e.value > cur.value ||
+                   (e.value === cur.value && (e.tie||0) > (cur.tie||0));
+    if(better) map.set(k, e);
   });
   return clampBoard([...map.values()]);
 }
@@ -1452,12 +1454,23 @@ function boardSubmit(cat, value, tie){
   if(!BOARDS[cat] || !isFinite(value) || value <= 0) return null;
   const list = LEADER[cat];
   const mine = PROF.name || "PLEB";
-  // cumulative boards keep ONE row per player and replace it, rather than
-  // piling up a new row every single run
-  if(BOARDS[cat].cumulative){
-    for(let i = list.length - 1; i >= 0; i--){ if(list[i].name === mine) list.splice(i, 1); }
+
+  // Every board keeps ONE row per player, holding their best. Without this an
+  // endless session that never ends piles up duplicate rows, and a later weak
+  // run could overwrite a strong one.
+  let prev = null;
+  for(let i = list.length - 1; i >= 0; i--){
+    if(list[i].name === mine){ prev = list[i]; list.splice(i,1); break; }
   }
-  const entry = { name: mine, value: Math.floor(value), tie: Math.floor(tie||0), at: Date.now() };
+
+  const cand = { name: mine, value: Math.floor(value), tie: Math.floor(tie||0), at: Date.now() };
+  let entry = cand;
+  if(prev){
+    const better = cand.value > prev.value ||
+                   (cand.value === prev.value && cand.tie > (prev.tie||0));
+    if(!better) entry = prev;      // never downgrade an existing record
+  }
+
   list.push(entry);
   list.sort((a,b)=> b.value - a.value || b.tie - a.tie);
   if(list.length > BOARD_MAX) list.length = BOARD_MAX;
@@ -1473,13 +1486,27 @@ function recordRun(){
   const out = {};
   if(G.recorded) return out;          // never bank the same run twice
   G.recorded = true;
+  const res = recordLive(true);
+  // push the fresh result to the shared board in the background
+  cloudSync();
+  return Object.assign(out, res);
+}
 
-  // Admin runs DO count on the leaderboard by request (13 Dec). The dirty flag
-  // is kept only so the panel can tell him admin was used this run.
+// Submits the CURRENT run to the board mid-play. Safe to call repeatedly:
+// damage is banked in deltas so nothing double-counts, and boardSubmit keeps
+// each player's best row rather than appending duplicates.
+function recordLive(force){
+  const out = {};
+  if(!force && (!G.running || G.over)) return out;
 
-  // lifetime damage accumulates across every run
-  PROF.totalDamage = Math.max(0, (PROF.totalDamage || 0) + Math.max(0, Math.round(G.damage)));
-  if(G.damage > (PROF.bestDamage || 0)) PROF.bestDamage = Math.round(G.damage);
+  // lifetime damage is an accumulator; only bank the growth since last time
+  const banked = G.bankedDamage || 0;
+  const now = Math.max(0, Math.round(G.damage));
+  if(now > banked){
+    PROF.totalDamage = Math.max(0, (PROF.totalDamage || 0) + (now - banked));
+    G.bankedDamage = now;
+  }
+  if(G.damage > (PROF.bestDamage || 0)) PROF.bestDamage = now;
   saveProf();
 
   if(G.mode === "endless") out.endless = boardSubmit("endless", G.wave, 0);
@@ -1487,8 +1514,6 @@ function recordRun(){
   out.blep = boardSubmit("blep", PROF.blepEarned || 0, 0);
   const lvl = rankIdx() + 1;
   out.level = boardSubmit("level", lvl, G.wave);
-  // push the fresh result to the shared board in the background
-  cloudSync();
   return out;
 }
 
@@ -1638,6 +1663,9 @@ function openBoard(){
   loadBoard();
   renderBoard();
   document.getElementById("ovBoard").classList.remove("hide");
+  // mid-run: bank what he has RIGHT NOW so the board reflects this session
+  if(G.running && !G.over) recordLive();
+  renderBoard();
   cloudSync();
 }
 
@@ -2519,6 +2547,7 @@ const G = {
   autoWave: false,      // auto-start next wave after a short build window
   autoT: 0,             // countdown to the next auto wave
   damage: 0,            // total damage dealt this run (leaderboard)
+  bankedDamage: 0,      // damage already added to the lifetime total this run
   peakGold: 220,        // highest gold held this run (leaderboard)
   mode: "classic",      // "classic" (25 waves) or "endless"
   recorded: false,      // this run has already been banked to the leaderboards
@@ -2926,6 +2955,10 @@ function updateWave(dt){
       "WAVE CLEAR +" + bonus + "g  +" + blepGain + " blep", "#8fffa8");
     SFX.waveClear();
     updateHUD();
+    // bank this wave's progress to the shared board right away, so an endless
+    // run that never dies still shows up
+    recordLive();
+    cloudSync();
     if(G.wave >= 25 && !G.endless){
       winGame();
     }
@@ -3960,7 +3993,7 @@ function startGame(){
   // remove stray pads/towers from board rewritten? board is static, fine
 
   G.gold = 220; G.lives = 20; G.wave = 0; G.score = 0;
-  G.damage = 0; G.peakGold = 220; G.recorded = false;
+  G.damage = 0; G.peakGold = 220; G.recorded = false; G.bankedDamage = 0;
   // NOTE: admin taint is deliberately NOT reset here. If admin was touched
   // before starting (e.g. OP damage from the menu) this run must stay tainted.
   // It clears only when the run ends (leaveMatch) or via the CLEAN RUN button.
