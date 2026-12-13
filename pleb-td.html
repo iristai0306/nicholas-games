@@ -122,6 +122,8 @@
   .boardRow .val{flex:0 0 auto;font-size:15px;font-weight:900;color:#8fe6ff;letter-spacing:.5px}
   .boardEmpty{font-size:11.5px;color:#7f9dbb;text-align:center;padding:18px 6px;line-height:1.5}
   .boardFoot{margin-top:9px;font-size:10.5px;color:#7f9dbb;text-align:center;line-height:1.4}
+  .boardActions{display:flex;gap:7px}
+  .boardActions .big{flex:1 1 0;margin-top:10px}
   /* ---------- admin / testing ---------- */
   .edgeTab.adm{color:#ffb36b}
   .edgeTab.adm::before{background:#ffb36b}
@@ -864,7 +866,10 @@
     <div class="boardTabs" id="boardTabs"></div>
     <div class="boardList" id="boardList"></div>
     <div class="boardFoot" id="boardFoot"></div>
-    <button class="big alt" id="boardClose">CLOSE</button>
+    <div class="boardActions">
+      <button class="big alt" id="boardRefresh">REFRESH</button>
+      <button class="big alt" id="boardClose">CLOSE</button>
+    </div>
   </div>
 </div>
 
@@ -1314,6 +1319,90 @@ const BOARD_MAX = 10;
 let BOARD_TAB = "endless";
 let LEADER = { endless:[], level:[], damage:[], gold:[] };
 
+// ---- cloud leaderboard -------------------------------------
+// One public record shared by everyone who opens the game. Local storage stays
+// the source of truth when offline; every sync merges, never overwrites.
+const CLOUD = {
+  id: "ff808181a2289a8e01a26d0eb1fb0871",
+  base: "https://api.restful-api.dev/objects",
+  status: "idle",     // idle | syncing | ok | offline
+  note: ""
+};
+
+function cloudUrl(){ return CLOUD.base + "/" + CLOUD.id; }
+
+function boardEntryKey(cat, e){
+  // cumulative boards hold one row per player; the rest are run history
+  return BOARDS[cat] && BOARDS[cat].cumulative
+    ? "c:" + e.name
+    : "r:" + e.name + "|" + e.value + "|" + (e.tie||0) + "|" + (e.at||0);
+}
+
+function clampBoard(list){
+  return list
+    .filter(e=>e && typeof e.value === "number" && isFinite(e.value))
+    .map(e=>({ name:String(e.name||"PLEB").slice(0,14),
+               value:Math.max(0,Math.floor(e.value)),
+               tie:typeof e.tie === "number" ? Math.floor(e.tie) : 0,
+               at:Number(e.at)||0 }))
+    .sort((a,b)=> b.value - a.value || b.tie - a.tie)
+    .slice(0, BOARD_MAX);
+}
+
+// union of two boards, keeping the better row when they collide
+function mergeBoard(cat, a, b){
+  const map = new Map();
+  [...a, ...b].forEach(e=>{
+    const k = boardEntryKey(cat, e);
+    const cur = map.get(k);
+    if(!cur || e.value > cur.value) map.set(k, e);
+  });
+  return clampBoard([...map.values()]);
+}
+
+function mergeAll(remote){
+  BOARD_ORDER.forEach(k=>{
+    if(remote && Array.isArray(remote[k])){
+      LEADER[k] = mergeBoard(k, LEADER[k] || [], remote[k]);
+    }
+  });
+}
+
+function setCloudStatus(s, note){
+  CLOUD.status = s;
+  if(note !== undefined) CLOUD.note = note;
+  renderBoardFoot();
+}
+
+let cloudBusy = false;
+
+async function cloudSync(){
+  if(cloudBusy) return;
+  cloudBusy = true;
+  setCloudStatus("syncing", "syncing…");
+  try{
+    // read the latest, merge it in, then write the merged result back
+    const got = await fetch(cloudUrl() + "?t=" + Date.now(), { cache:"no-store" });
+    if(!got.ok) throw new Error("read " + got.status);
+    const j = await got.json();
+    mergeAll((j && j.data) || null);
+    saveBoard();
+
+    const put = await fetch(cloudUrl(), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "pleb-td-leaderboard", data: LEADER })
+    });
+    if(!put.ok) throw new Error("write " + put.status);
+    setCloudStatus("ok", "live — shared with everyone");
+  }catch(err){
+    setCloudStatus("offline", "offline — saved on this device only");
+  }finally{
+    cloudBusy = false;
+    renderBoard();
+  }
+}
+
 function loadBoard(){
   try{
     const raw = localStorage.getItem(BOARD_KEY);
@@ -1374,6 +1463,8 @@ function recordRun(){
   out.gold = boardSubmit("gold", Math.round(G.peakGold), 0);
   const lvl = rankIdx() + 1;
   out.level = boardSubmit("level", lvl, G.wave);
+  // push the fresh result to the shared board in the background
+  cloudSync();
   return out;
 }
 
@@ -1477,7 +1568,20 @@ function renderBoard(){
       </div>`;
     }).join("");
   }
-  foot.textContent = BOARDS[BOARD_TAB].sub + " \u00b7 top " + BOARD_MAX + " saved on this device";
+  foot.textContent = BOARDS[BOARD_TAB].sub + " \u00b7 " + cloudLabel();
+}
+
+function cloudLabel(){
+  if(CLOUD.status === "ok") return "LIVE \u00b7 shared with every player";
+  if(CLOUD.status === "syncing") return "syncing\u2026";
+  if(CLOUD.status === "offline") return "offline \u00b7 saved on this device";
+  return "top " + BOARD_MAX + " \u00b7 tap REFRESH to sync";
+}
+
+function renderBoardFoot(){
+  const foot = document.getElementById("boardFoot");
+  if(!foot) return;
+  foot.textContent = BOARDS[BOARD_TAB].sub + " \u00b7 " + cloudLabel();
 }
 
 function rightAgo(at){
@@ -1493,6 +1597,7 @@ function openBoard(){
   loadBoard();
   renderBoard();
   document.getElementById("ovBoard").classList.remove("hide");
+  cloudSync();
 }
 
 function closeBoard(){
@@ -3859,6 +3964,7 @@ function wireUI(){
   // ---- leaderboard
   document.getElementById("boardBtn").addEventListener("click", ()=>{ SFX.unlock(); openBoard(); });
   document.getElementById("boardClose").addEventListener("click", closeBoard);
+  document.getElementById("boardRefresh").addEventListener("click", ()=>{ SFX.ui(); cloudSync(); });
 
   // ---- admin / testing
   document.getElementById("adminBtn").addEventListener("click", ()=>{ SFX.unlock(); openAdmin(); });
