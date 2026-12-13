@@ -27,6 +27,7 @@
   .pill.life b{color:#ff6b7f}
   .pill.wave b{color:#7ee0ff}
   .pill.score b{color:#b6ff8a}
+  .pill.dmg b{color:#ff9a35}
   #rightTop{display:flex;gap:6px;pointer-events:auto}
   .btn{background:rgba(12,22,38,.86);border:1px solid rgba(120,190,255,.3);
     border-radius:11px;color:#cfe6ff;font-size:13px;font-weight:700;padding:8px 11px;
@@ -749,6 +750,7 @@
     <div class="pill life">&#10084;<b id="lives">20</b></div>
     <div class="pill wave">WAVE<b id="wave">0</b></div>
     <div class="pill score"><b id="score">0</b></div>
+    <div class="pill dmg" title="Damage dealt this run">&#128165;<b id="dmg">0</b></div>
     <div class="pill blep"><i class="blepDot"></i><b id="blep">0</b></div>
   </div>
   <div id="rightTop">
@@ -1218,9 +1220,11 @@ function savePack(){
   }catch(e){}
 }
 
-function addBlep(n){
+function addBlep(n, opts){
   PACK.blep += n;
-  if(n > 0) bumpProf("blepEarned", n);
+  // admin grants must never inflate the lifetime-earned figure that feeds
+  // the BLEP leaderboard
+  if(n > 0 && !(opts && opts.noEarn)) bumpProf("blepEarned", n);
   savePack();
   updateHUD();
 }
@@ -1312,12 +1316,12 @@ const BOARDS = {
   endless: { name:"ENDLESS",  sub:"furthest wave in endless", unit:"WAVE",  dir:"max" },
   level:   { name:"LEVEL",    sub:"highest rank reached",     unit:"",      dir:"max" },
   damage:  { name:"DAMAGE",   sub:"lifetime damage dealt, all runs added up", unit:"", dir:"max", cumulative:true },
-  gold:    { name:"RICHEST",  sub:"most gold held in one run", unit:"g",    dir:"max" }
+  blep:    { name:"BLEP",     sub:"most Blep ever earned", unit:"",     dir:"max", cumulative:true }
 };
-const BOARD_ORDER = ["endless","level","damage","gold"];
+const BOARD_ORDER = ["endless","level","damage","blep"];
 const BOARD_MAX = 10;
 let BOARD_TAB = "endless";
-let LEADER = { endless:[], level:[], damage:[], gold:[] };
+let LEADER = { endless:[], level:[], damage:[], blep:[] };
 
 // ---- cloud leaderboard -------------------------------------
 // One public record shared by everyone who opens the game. Local storage stays
@@ -1460,7 +1464,7 @@ function recordRun(){
 
   if(G.mode === "endless") out.endless = boardSubmit("endless", G.wave, 0);
   out.damage = boardSubmit("damage", PROF.totalDamage, 0);
-  out.gold = boardSubmit("gold", Math.round(G.peakGold), 0);
+  out.blep = boardSubmit("blep", PROF.blepEarned || 0, 0);
   const lvl = rankIdx() + 1;
   out.level = boardSubmit("level", lvl, G.wave);
   // push the fresh result to the shared board in the background
@@ -1526,10 +1530,19 @@ function closeProfile(){
    Leaderboard UI
    ============================================================ */
 function fmtVal(cat, v){
-  if(cat === "gold") return Math.round(v).toLocaleString() + "g";
+  if(cat === "blep") return Math.round(v).toLocaleString();
   if(cat === "damage") return Math.round(v).toLocaleString();
   if(cat === "level") return "LV " + v;
   return String(v);
+}
+
+// Compact number for tight HUD pills: 1234 -> 1.2K, 1234567 -> 1.2M
+function fmtShort(n){
+  n = Math.round(n) || 0;
+  if(n < 10000) return n.toLocaleString();
+  if(n < 1e6) return (n/1000).toFixed(n < 1e5 ? 1 : 0) + "K";
+  if(n < 1e9) return (n/1e6).toFixed(n < 1e7 ? 1 : 0) + "M";
+  return (n/1e9).toFixed(1) + "B";
 }
 
 function renderBoardTabs(){
@@ -1680,8 +1693,8 @@ function adminHandle(key){
   switch(key){
     case "gold1":  G.gold += 1000;  break;
     case "gold2":  G.gold += 10000; break;
-    case "blep1":  addBlep(1000); break;
-    case "blep2":  addBlep(10000); break;
+    case "blep1":  addBlep(1000, {noEarn:true}); break;
+    case "blep2":  addBlep(10000, {noEarn:true}); break;
     case "unlock":
       PACK.owned = TOWER_ORDER.slice();
       if(PACK.equipped.length < MAX_ARMY) PACK.equipped = TOWER_ORDER.slice(0, MAX_ARMY);
@@ -3109,6 +3122,8 @@ function updateHUD(){
   document.getElementById("lives").textContent = Math.max(0, G.lives);
   document.getElementById("wave").textContent = G.wave;
   document.getElementById("score").textContent = G.score;
+  const dmgEl = document.getElementById("dmg");
+  if(dmgEl) dmgEl.textContent = fmtShort(Math.round(G.damage));
   const blepEl = document.getElementById("blep");
   if(blepEl) blepEl.textContent = PACK.blep;
   // tray affordability
