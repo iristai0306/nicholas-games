@@ -925,7 +925,7 @@
         <button class="abtn tog" data-adm="range2">RANGE x2</button>
       </div>
       <div class="adminWarn" id="adminWarn">Admin is OFF — this run counts.</div>
-      <button class="abtn clean" data-adm="cleanrun">CLEAN RUN (make this run count)</button>
+      <button class="abtn clean" data-adm="cleanrun">RESET OP (turn all boosts off)</button>
     </div>
     <div class="adminStats" id="adminStats"></div>
     <button class="big alt" id="adminClose">CLOSE</button>
@@ -1474,12 +1474,8 @@ function recordRun(){
   if(G.recorded) return out;          // never bank the same run twice
   G.recorded = true;
 
-  // If admin tools were used at any point this run, it must never reach the
-  // leaderboard or the lifetime stats — otherwise testing pollutes real scores.
-  if(ADMIN.dirty){
-    out.dirty = true;
-    return out;
-  }
+  // Admin runs DO count on the leaderboard by request (13 Dec). The dirty flag
+  // is kept only so the panel can tell him admin was used this run.
 
   // lifetime damage accumulates across every run
   PROF.totalDamage = Math.max(0, (PROF.totalDamage || 0) + Math.max(0, Math.round(G.damage)));
@@ -1500,7 +1496,7 @@ function recordRun(){
 function markDirty(why){
   if(!ADMIN.dirty){
     ADMIN.dirty = true;
-    showTip("Admin used \u2014 this run won't count on the leaderboard", 2400);
+    showTip("Admin ON \u2014 this run still counts on the leaderboard", 2000);
   }
 }
 
@@ -1676,9 +1672,10 @@ function syncAdminButtons(){
   });
   const warn = document.getElementById("adminWarn");
   if(warn){
-    warn.classList.toggle("dirty", !!ADMIN.dirty);
-    warn.textContent = ADMIN.dirty
-      ? "\u26a0 This run is TAINTED \u2014 it will NOT go on the leaderboard."
+    const on = !!ADMIN.dirty;
+    warn.classList.remove("dirty");   // admin runs count too, so never alarm-red
+    warn.textContent = on
+      ? "\u2705 Admin is ON \u2014 this run WILL go on the leaderboard."
       : "Admin is OFF \u2014 this run counts normally.";
   }
 }
@@ -1692,7 +1689,7 @@ function renderAdminStats(){
     `towers ${towers.length}  enemies ${enemies.length}  damage ${Math.round(G.damage)}\n` +
     `god ${ADMIN.god}  freebuild ${ADMIN.freebuild}\n` +
     `dmg x${ADMIN.dmgMul}  rate x${ADMIN.rateMul}  range x${ADMIN.rangeMul}\n` +
-    `run counts on board: ${ADMIN.dirty ? "NO (admin used)" : "YES"}`;
+    `admin used this run: ${ADMIN.dirty ? "YES (still counts)" : "no"}`;
 }
 
 // clear every live enemy without paying out gold
