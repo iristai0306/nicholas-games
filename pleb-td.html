@@ -1167,7 +1167,8 @@ const PROF = {
   blepEarned: 0,     // total Blep ever earned
   wins: 0,           // 25-wave runs completed
   bestScore: 0,
-  bestDamage: 0
+  bestDamage: 0,
+  totalDamage: 0
 };
 
 function loadProf(){
@@ -1176,7 +1177,7 @@ function loadProf(){
     if(raw){
       const j = JSON.parse(raw);
       if(typeof j.name === "string" && j.name.trim()) PROF.name = j.name.trim().slice(0,14).toUpperCase();
-      ["plays","wavesCleared","kills","bosses","blepEarned","wins","bestScore"].forEach(k=>{
+      ["plays","wavesCleared","kills","bosses","blepEarned","wins","bestScore","bestDamage","totalDamage"].forEach(k=>{
         if(typeof j[k] === "number" && isFinite(j[k])) PROF[k] = Math.max(0, Math.floor(j[k]));
       });
     }
@@ -1240,7 +1241,7 @@ const BOARD_KEY = "plebtd_board_v1";
 const BOARDS = {
   endless: { name:"ENDLESS",  sub:"furthest wave in endless", unit:"WAVE",  dir:"max" },
   level:   { name:"LEVEL",    sub:"highest rank reached",     unit:"",      dir:"max" },
-  damage:  { name:"DAMAGE",   sub:"most damage in one run",   unit:"",      dir:"max" },
+  damage:  { name:"DAMAGE",   sub:"lifetime damage dealt, all runs added up", unit:"", dir:"max", cumulative:true },
   gold:    { name:"RICHEST",  sub:"most gold held in one run", unit:"g",    dir:"max" }
 };
 const BOARD_ORDER = ["endless","level","damage","gold"];
@@ -1275,7 +1276,13 @@ function saveBoard(){
 function boardSubmit(cat, value, tie){
   if(!BOARDS[cat] || !isFinite(value) || value <= 0) return null;
   const list = LEADER[cat];
-  const entry = { name: PROF.name || "PLEB", value: Math.floor(value), tie: Math.floor(tie||0), at: Date.now() };
+  const mine = PROF.name || "PLEB";
+  // cumulative boards keep ONE row per player and replace it, rather than
+  // piling up a new row every single run
+  if(BOARDS[cat].cumulative){
+    for(let i = list.length - 1; i >= 0; i--){ if(list[i].name === mine) list.splice(i, 1); }
+  }
+  const entry = { name: mine, value: Math.floor(value), tie: Math.floor(tie||0), at: Date.now() };
   list.push(entry);
   list.sort((a,b)=> b.value - a.value || b.tie - a.tie);
   if(list.length > BOARD_MAX) list.length = BOARD_MAX;
@@ -1289,12 +1296,19 @@ function rankIdx(){ return PROF_TIERS.findIndex(t=>t.name === profRankInfo().nam
 // Called once when a run ends (death, victory, or leaving the match).
 function recordRun(){
   const out = {};
+  if(G.recorded) return out;          // never bank the same run twice
+  G.recorded = true;
+
+  // lifetime damage accumulates across every run
+  PROF.totalDamage = Math.max(0, (PROF.totalDamage || 0) + Math.max(0, Math.round(G.damage)));
+  if(G.damage > (PROF.bestDamage || 0)) PROF.bestDamage = Math.round(G.damage);
+  saveProf();
+
   if(G.mode === "endless") out.endless = boardSubmit("endless", G.wave, 0);
-  out.damage = boardSubmit("damage", Math.round(G.damage), 0);
+  out.damage = boardSubmit("damage", PROF.totalDamage, 0);
   out.gold = boardSubmit("gold", Math.round(G.peakGold), 0);
   const lvl = rankIdx() + 1;
   out.level = boardSubmit("level", lvl, G.wave);
-  if(G.damage > (PROF.bestDamage || 0)){ PROF.bestDamage = Math.round(G.damage); saveProf(); }
   return out;
 }
 
@@ -2147,6 +2161,7 @@ const G = {
   damage: 0,            // total damage dealt this run (leaderboard)
   peakGold: 220,        // highest gold held this run (leaderboard)
   mode: "classic",      // "classic" (25 waves) or "endless"
+  recorded: false,      // this run has already been banked to the leaderboards
 };
 const AUTO_WAVE_DELAY = 3.0;   // seconds of build time between waves
 
@@ -3493,7 +3508,7 @@ function startGame(){
   // remove stray pads/towers from board rewritten? board is static, fine
 
   G.gold = 220; G.lives = 20; G.wave = 0; G.score = 0;
-  G.damage = 0; G.peakGold = 220;
+  G.damage = 0; G.peakGold = 220; G.recorded = false;
   G.running = true; G.paused = false; G.over = false;
   G.autoPaused = false;
   G.endless = G.mode === "endless";
