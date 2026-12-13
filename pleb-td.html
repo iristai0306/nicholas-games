@@ -4064,6 +4064,12 @@ function wireUI(){
     if(e.key === "Escape" && !document.getElementById("ovProfile").classList.contains("hide")){
       closeProfile(); return;
     }
+    if(e.key === "Escape" && !document.getElementById("ovAdmin").classList.contains("hide")){
+      closeAdmin(); return;
+    }
+    if(e.key === "Escape" && !document.getElementById("ovBoard").classList.contains("hide")){
+      closeBoard(); return;
+    }
     if(e.key === " "){ e.preventDefault(); if(G.running) startWave(); }
     const n = parseInt(e.key, 10);
     if(n >= 1 && n <= MAX_ARMY){
