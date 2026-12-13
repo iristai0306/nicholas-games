@@ -122,6 +122,24 @@
   .boardRow .val{flex:0 0 auto;font-size:15px;font-weight:900;color:#8fe6ff;letter-spacing:.5px}
   .boardEmpty{font-size:11.5px;color:#7f9dbb;text-align:center;padding:18px 6px;line-height:1.5}
   .boardFoot{margin-top:9px;font-size:10.5px;color:#7f9dbb;text-align:center;line-height:1.4}
+  /* ---------- admin / testing ---------- */
+  .edgeTab.adm{color:#ffb36b}
+  .edgeTab.adm::before{background:#ffb36b}
+  .panel.admin{max-width:520px}
+  .adminTag{font-size:10.5px;color:#c98a4a;margin:-6px 0 12px;letter-spacing:.4px}
+  .adminSec{margin-bottom:11px}
+  .adminSec>i{display:block;font-size:9.5px;font-weight:900;letter-spacing:1.8px;color:#7f9dbb;
+    margin-bottom:5px;font-style:normal}
+  .adminGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+  .abtn{font-family:inherit;font-size:9.5px;font-weight:900;letter-spacing:.5px;cursor:pointer;
+    padding:9px 4px;border-radius:9px;border:1px solid rgba(120,190,255,.22);
+    background:rgba(16,28,46,.9);color:#cfe6ff;line-height:1.2}
+  .abtn:active{transform:scale(.96)}
+  .abtn.tog.on{background:rgba(40,180,255,.22);border-color:#63e8ff;color:#fff;
+    box-shadow:0 0 0 1px rgba(99,232,255,.4)}
+  .adminStats{margin-top:8px;font-size:10px;color:#8fb2d4;line-height:1.6;
+    background:rgba(10,18,30,.7);border:1px solid rgba(120,190,255,.14);
+    border-radius:9px;padding:8px 10px;font-family:ui-monospace,monospace;white-space:pre-wrap}
   /* ---------- map chooser ---------- */
   .panel.maps{max-width:520px}
   .mapList{display:flex;flex-direction:column;gap:10px;margin:14px 0 4px}
@@ -778,6 +796,7 @@
       <button class="edgeTab s2" id="martBtn2" type="button">MART</button>
       <button class="edgeTab" id="profBtn" type="button"><span class="avatar" id="profMenuAv">P</span>PROFILE</button>
       <button class="edgeTab" id="boardBtn" type="button">LEADERBOARD</button>
+      <button class="edgeTab adm" id="adminBtn" type="button">ADMIN</button>
       <button class="edgeTab s3" id="howBtn" type="button">HOW TO PLAY</button>
     </div>
     </div>
@@ -834,6 +853,7 @@
     <button class="big" id="resumeBtn">RESUME</button>
     <button class="big alt" id="restartBtn">RESTART</button>
     <button class="big alt" id="viewBtn">RESET VIEW</button>
+    <button class="big alt" id="adminPauseBtn">ADMIN / TESTING</button>
     <button class="big quit" id="quitBtn">LEAVE MATCH</button>
   </div>
 </div>
@@ -845,6 +865,46 @@
     <div class="boardList" id="boardList"></div>
     <div class="boardFoot" id="boardFoot"></div>
     <button class="big alt" id="boardClose">CLOSE</button>
+  </div>
+</div>
+
+<div class="ov hide" id="ovAdmin">
+  <div class="panel admin">
+    <h2>ADMIN / TESTING</h2>
+    <div class="adminTag">Dev tools — changes only affect this device.</div>
+    <div class="adminSec">
+      <i>ECONOMY</i>
+      <div class="adminGrid">
+        <button class="abtn" data-adm="gold1">+1,000 GOLD</button>
+        <button class="abtn" data-adm="gold2">+10,000 GOLD</button>
+        <button class="abtn" data-adm="blep1">+1,000 BLEP</button>
+        <button class="abtn" data-adm="blep2">+10,000 BLEP</button>
+        <button class="abtn" data-adm="unlock">UNLOCK ALL PLEBS</button>
+        <button class="abtn" data-adm="wipepack">RESET PACK</button>
+      </div>
+    </div>
+    <div class="adminSec">
+      <i>BATTLE</i>
+      <div class="adminGrid">
+        <button class="abtn" data-adm="wave+1">WAVE +1</button>
+        <button class="abtn" data-adm="wave+5">WAVE +5</button>
+        <button class="abtn" data-adm="clearwave">CLEAR ENEMIES</button>
+        <button class="abtn" data-adm="heal">REFILL LIVES</button>
+        <button class="abtn" data-adm="nuke">KILL ALL</button>
+        <button class="abtn" data-adm="win">INSTANT WIN</button>
+      </div>
+    </div>
+    <div class="adminSec">
+      <i>TOGGLES</i>
+      <div class="adminGrid">
+        <button class="abtn tog" data-adm="god">GOD MODE</button>
+        <button class="abtn tog" data-adm="freebuild">FREE BUILD</button>
+        <button class="abtn tog" data-adm="fast">3x SPEED</button>
+        <button class="abtn tog" data-adm="showstats">LIVE STATS</button>
+      </div>
+    </div>
+    <div class="adminStats" id="adminStats"></div>
+    <button class="big alt" id="adminClose">CLOSE</button>
   </div>
 </div>
 
@@ -1074,9 +1134,13 @@ const TOWERS = {
   guard:  { key:"guard",  cat:"defensive",  model:"pleb_guard",  name:"GUARD",  em:"&#128737;", cost:115, dmg:26,  rate:1.15, range:1.6, proj:"melee", col:0xa07fe0, desc:"Short range, heavy hits. Path guard." },
   king:   { key:"king",   cat:"sniper",     model:"pleb_king",   name:"KING",   em:"&#128081;", cost:280, dmg:46,  rate:0.52, range:5.6, proj:"beam",  col:0xffd451, desc:"Long range sniper. Deletes the big ones." },
   brute:  { key:"brute",  cat:"assassin",   model:"pleb_brute",  name:"BRUTE",  em:"&#128170;", cost:200, dmg:38,  rate:0.72, range:2.1, proj:"melee", col:0x8f5bff, desc:"Huge hits at arm's length. Nasty next to a bend." },
-  banner: { key:"banner", cat:"controller", model:"pleb_banner", name:"BANNER", em:"&#127987;", cost:95,  dmg:6,   rate:1.7,  range:4.2, proj:"bolt",  col:0x4dffe1, aura:2.6, desc:"Weak shots, but every pleb nearby fires faster." }
+  banner: { key:"banner", cat:"controller", model:"pleb_banner", name:"BANNER", em:"&#127987;", cost:95,  dmg:6,   rate:1.7,  range:4.2, proj:"bolt",  col:0x4dffe1, aura:2.6, desc:"Weak shots, but every pleb nearby fires faster." },
+  tesla:  { key:"tesla",  cat:"controller", model:"pleb_mage",   name:"TESLA",  em:"&#9889;", cost:170, dmg:7,   rate:1.45, range:3.2, proj:"bolt",  col:0x7fd4ff, tint:0x7fd4ff, slow:0.30, slowT:1.2, desc:"Zaps in quick arcs and slows. Cheap crowd control." },
+  cannon: { key:"cannon", cat:"damage",     model:"pleb_bomber", name:"CANNON", em:"&#128293;", cost:240, dmg:34,  rate:0.40, range:3.1, proj:"bomb",  col:0xff6a3d, tint:0xff6a3d, aoe:2.0, desc:"Slow to reload, huge splash. Melts big clumps." },
+  reaper: { key:"reaper", cat:"assassin",   model:"pleb_brute",  name:"REAPER", em:"&#9760;", cost:260, dmg:60,  rate:0.50, range:1.9, proj:"melee", col:0xff4d6a, tint:0x6a1030, desc:"Enormous point-blank hits. Deletes tanks at a bend." },
+  watch:  { key:"watch",  cat:"sniper",     model:"pleb_scout",  name:"WATCH",  em:"&#128373;", cost:225, dmg:22,  rate:1.20, range:6.2, proj:"beam",  col:0xd8f4ff, tint:0xd8f4ff, desc:"Hitscan sniper with huge reach. Picks off runners." }
 };
-const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king"];
+const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch"];
 
 // Role categories. Every pleb belongs to exactly one; the pack/mart groups on these.
 const CATS = {
@@ -1092,10 +1156,11 @@ function catOf(k){ return CATS[(TOWERS[k] && TOWERS[k].cat) || "damage"]; }
 // ---- PLEB PACK / PLEB MART -----------------------------------
 // Blep is the persistent currency: earn it by clearing waves, spend it in the
 // MART to unlock plebs forever. The PACK is what you take into battle.
-const MAX_ARMY = 5;
+const MAX_ARMY = 6;
 const PLEB_UNLOCK = {
   basic:0, scout:0, guard:0,
-  bomber:120, mage:150, banner:180, brute:220, king:300
+  bomber:120, mage:150, banner:180, brute:220, king:300,
+  tesla:200, cannon:280, reaper:320, watch:260
 };
 const PACK_KEY = "plebtd_pack_v1";
 
@@ -1432,6 +1497,125 @@ function openBoard(){
 
 function closeBoard(){
   document.getElementById("ovBoard").classList.add("hide");
+}
+
+/* ============================================================
+   Admin / testing tools
+   ============================================================ */
+function openAdmin(){
+  syncAdminButtons();
+  renderAdminStats();
+  document.getElementById("ovAdmin").classList.remove("hide");
+}
+
+function closeAdmin(){
+  document.getElementById("ovAdmin").classList.add("hide");
+}
+
+function syncAdminButtons(){
+  document.querySelectorAll("#ovAdmin .abtn.tog").forEach(b=>{
+    const k = b.dataset.adm;
+    if(k === "god") b.classList.toggle("on", !!ADMIN.god);
+    if(k === "freebuild") b.classList.toggle("on", !!ADMIN.freebuild);
+    if(k === "fast") b.classList.toggle("on", G.speed === 3);
+    if(k === "showstats") b.classList.toggle("on", !!ADMIN.showstats);
+  });
+}
+
+function renderAdminStats(){
+  const el = document.getElementById("adminStats");
+  if(!el) return;
+  el.textContent =
+    `gold ${Math.floor(G.gold)}  lives ${G.lives}  wave ${G.wave}\n` +
+    `mode ${G.mode}  speed ${G.speed}x  running ${G.running}  paused ${G.paused}\n` +
+    `towers ${towers.length}  enemies ${enemies.length}  damage ${Math.round(G.damage)}\n` +
+    `god ${ADMIN.god}  freebuild ${ADMIN.freebuild}`;
+}
+
+// clear every live enemy without paying out gold
+function adminClearEnemies(){
+  for(let i=enemies.length-1;i>=0;i--){
+    const e = enemies[i];
+    e.dead = true;
+    scene.remove(e.holder);
+  }
+  enemies.length = 0;
+  G.spawnQueue = [];
+  G.waveActive = false;
+  G.autoT = 0;
+  updateHUD();
+}
+
+function adminKillAll(){
+  // pays out like a normal kill, so loot/damage numbers look real in testing
+  for(const e of [...enemies]){ if(!e.dead) killEnemy(e); }
+  G.spawnQueue = [];
+  G.waveActive = false;
+  G.autoT = 0;
+  updateHUD();
+}
+
+function adminAddWave(n){
+  for(let i=0;i<n;i++){
+    G.wave++;
+    const comp = waveComposition(G.wave);
+    comp.list.forEach((t,ix)=>{
+      const delay = ix === 0 ? 0.05 : 0.5;
+      G.spawnQueue.push({type:t, delay, hpMul:comp.hpMul, spdMul:comp.spdMul, goldMul:comp.goldMul});
+    });
+  }
+  G.spawnTimer = 0;
+  G.waveActive = true;
+  updateHUD();
+  showTip("Jumped to wave " + G.wave, 1400);
+}
+
+function adminHandle(key){
+  SFX.ui();
+  switch(key){
+    case "gold1":  G.gold += 1000;  break;
+    case "gold2":  G.gold += 10000; break;
+    case "blep1":  addBlep(1000); break;
+    case "blep2":  addBlep(10000); break;
+    case "unlock":
+      PACK.owned = TOWER_ORDER.slice();
+      if(PACK.equipped.length < MAX_ARMY) PACK.equipped = TOWER_ORDER.slice(0, MAX_ARMY);
+      savePack();
+      break;
+    case "wipepack":
+      PACK.owned = ["basic","scout","guard"];
+      PACK.equipped = ["basic","scout","guard"];
+      PACK.blep = 0;
+      savePack();
+      break;
+    case "wave+1": adminAddWave(1); break;
+    case "wave+5": adminAddWave(5); break;
+    case "clearwave": adminClearEnemies(); break;
+    case "nuke": adminKillAll(); break;
+    case "heal": G.lives = 20; break;
+    case "win": if(!G.over) winGame(); break;
+    case "god":
+      ADMIN.god = !ADMIN.god;
+      showTip(ADMIN.god ? "GOD MODE ON — core can't be lost" : "GOD MODE OFF", 1600);
+      break;
+    case "freebuild":
+      ADMIN.freebuild = !ADMIN.freebuild;
+      showTip(ADMIN.freebuild ? "FREE BUILD ON — plebs cost nothing" : "FREE BUILD OFF", 1600);
+      break;
+    case "fast":
+      G.speed = G.speed === 3 ? 1 : 3;
+      const sb = document.getElementById("spdBtn");
+      if(sb){ sb.textContent = G.speed + "x"; sb.classList.toggle("on", G.speed !== 1); }
+      break;
+    case "showstats":
+      ADMIN.showstats = !ADMIN.showstats;
+      document.getElementById("adminStats").style.display = ADMIN.showstats ? "block" : "none";
+      break;
+  }
+  syncAdminButtons();
+  renderAdminStats();
+  buildTray();
+  updateHUD();
 }
 
 function renameProf(){
@@ -2163,6 +2347,9 @@ const G = {
   mode: "classic",      // "classic" (25 waves) or "endless"
   recorded: false,      // this run has already been banked to the leaderboards
 };
+
+// ---- admin / testing toggles (dev only, never persisted) ----
+const ADMIN = { god:false, freebuild:false, showstats:false };
 const AUTO_WAVE_DELAY = 3.0;   // seconds of build time between waves
 
 const enemies = [];const towers = [];
@@ -2176,15 +2363,15 @@ function placeTower(pad, typeKey){
   const base = TOWERS[typeKey];
   // shallow clone so upgrading this tower never mutates the shared TOWERS table
   const def = {...base};
-  if(G.gold < def.cost) return false;
+  if(!ADMIN.freebuild && G.gold < def.cost) return false;
   if(pad.tower) return false;
 
-  G.gold -= def.cost;
+  if(!ADMIN.freebuild) G.gold -= def.cost;
 
   const holder = new THREE.Group();
   holder.position.set(pad.x, 0.10, pad.z);
 
-  const model = spawnModel(def.model);
+  const model = spawnModel(def.model, def.tint);
   model.scale.setScalar(0.86);
   model.rotation.y = 0;                 // face the camera
   holder.add(model);
@@ -2239,9 +2426,9 @@ function sellTower(t){
 function upgradeTower(t){
   if(!t || t.level >= UPG_MAX) return false;
   const cost = upgCost(t.base, t.level);
-  if(G.gold < cost){ showTip("Need " + cost + "g to upgrade", 1500); return false; }
+  if(!ADMIN.freebuild && G.gold < cost){ showTip("Need " + cost + "g to upgrade", 1500); return false; }
 
-  G.gold -= cost;
+  if(!ADMIN.freebuild) G.gold -= cost;
   t.level += 1;
   upgApply(t);
 
@@ -2266,7 +2453,7 @@ function towerRangeVisible(show, t){
 /* ============================================================
    Enemies
    ============================================================ */
-function spawnEnemy(typeKey, hpMul, spdMul){
+function spawnEnemy(typeKey, hpMul, spdMul, goldMul){
   const def = ENEMIES[typeKey];
   const holder = new THREE.Group();
   const model = spawnModel(def.model, def.tint);
@@ -2306,7 +2493,7 @@ function spawnEnemy(typeKey, hpMul, spdMul){
     hp: maxHp, maxHp,
     spd: def.spd * spdMul,
     wp: 1,
-    gold: def.gold,
+    gold: Math.round(def.gold * (goldMul || 1)),
     slowT: 0, slowMul: 1,
     bob: Math.random()*Math.PI*2,
     dead: false
@@ -2444,9 +2631,12 @@ function fire(t, target){
    Waves
    ============================================================ */
 function waveComposition(n){
+  const endless = !!G.endless || G.mode === "endless";
   const list = [];
-  const g = Math.min(1 + n*0.22, 9);       // scaling
-  const count = Math.min(6 + Math.floor(n*1.6), 34);
+  // endless ramps far softer: fewer bodies, gentler hp/speed curve. Classic is untuned.
+  const count = endless
+    ? Math.min(5 + Math.floor(n * 1.05), 24)
+    : Math.min(6 + Math.floor(n * 1.6), 34);
 
   for(let i=0;i<count;i++){
     let t = "grunt";
@@ -2458,7 +2648,15 @@ function waveComposition(n){
   if(n % 5 === 0){
     list.push("boss");
   }
-  return {list, hpMul: 1 + (n-1)*0.55, spdMul: 1 + Math.min((n-1)*0.028, 0.55)};
+  const hpMul  = endless
+    ? 1 + (n-1) * 0.30
+    : 1 + (n-1) * 0.55;
+  const spdMul = endless
+    ? 1 + Math.min((n-1) * 0.016, 0.32)
+    : 1 + Math.min((n-1) * 0.028, 0.55);
+  // endless pays more per wave so you can keep building as it climbs
+  const goldMul = endless ? 1 + Math.min((n-1) * 0.05, 1.4) : 1;
+  return {list, hpMul, spdMul, goldMul};
 }
 
 function startWave(){
@@ -2467,7 +2665,8 @@ function startWave(){
   const comp = waveComposition(G.wave);
   G.spawnQueue = [];
   comp.list.forEach((t,i)=>{
-    G.spawnQueue.push({type:t, delay: i===0 ? 0.2 : 0.62 + (t==="boss"?1.6:0), hpMul:comp.hpMul, spdMul:comp.spdMul});
+    G.spawnQueue.push({type:t, delay: i===0 ? 0.2 : 0.62 + (t==="boss"?1.6:0),
+      hpMul:comp.hpMul, spdMul:comp.spdMul, goldMul:comp.goldMul});
   });
   G.spawnTimer = 0;
   G.waveActive = true;
@@ -2718,8 +2917,10 @@ function hitProjectile(p, tp){
 function leak(e){
   if(e.dead) return;
   e.dead = true;
-  G.lives--;
-  G.score = Math.max(0, G.score - 15);
+  if(!ADMIN.god){
+    G.lives--;
+    G.score = Math.max(0, G.score - 15);
+  }
   scene.remove(e.holder);
   const i = enemies.indexOf(e);
   if(i >= 0) enemies.splice(i,1);
@@ -2727,7 +2928,7 @@ function leak(e){
   shake(0.3);
   SFX.hurt();
   updateHUD();
-  if(G.lives <= 0) gameOver();
+  if(G.lives <= 0 && !ADMIN.god) gameOver();
 }
 
 /* ============================================================
@@ -3658,6 +3859,13 @@ function wireUI(){
   // ---- leaderboard
   document.getElementById("boardBtn").addEventListener("click", ()=>{ SFX.unlock(); openBoard(); });
   document.getElementById("boardClose").addEventListener("click", closeBoard);
+
+  // ---- admin / testing
+  document.getElementById("adminBtn").addEventListener("click", ()=>{ SFX.unlock(); openAdmin(); });
+  document.getElementById("adminClose").addEventListener("click", closeAdmin);
+  document.querySelectorAll("#ovAdmin .abtn").forEach(b=>{
+    b.addEventListener("click", ()=>{ adminHandle(b.dataset.adm); });
+  });
   document.getElementById("profRename").addEventListener("click", ()=>{ SFX.unlock(); renameProf(); });
   document.getElementById("tabProfile").addEventListener("click", ()=>{
     SFX.unlock(); openProfile(); renderShop();
@@ -3693,9 +3901,9 @@ function wireUI(){
 
   const spdBtn = document.getElementById("spdBtn");
   spdBtn.addEventListener("click", ()=>{
-    G.speed = G.speed === 1 ? 2 : 1;
+    G.speed = G.speed === 1 ? 2 : (G.speed === 2 ? 3 : 1);
     spdBtn.textContent = G.speed + "x";
-    spdBtn.classList.toggle("on", G.speed === 2);
+    spdBtn.classList.toggle("on", G.speed !== 1);
   });
 
   const autoBtn = document.getElementById("autoBtn");
@@ -3725,6 +3933,7 @@ function wireUI(){
     startGame();
   });
   document.getElementById("quitBtn").addEventListener("click", leaveMatch);
+  document.getElementById("adminPauseBtn").addEventListener("click", ()=>{ SFX.unlock(); openAdmin(); });
   document.querySelectorAll("#modeRow .modeBtn").forEach(b=>{
     b.addEventListener("click", ()=>{ SFX.ui(); setMode(b.dataset.mode); });
   });
