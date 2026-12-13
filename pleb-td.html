@@ -52,6 +52,7 @@
   .card.poor{opacity:.42;filter:grayscale(.7)}
   .card:active{transform:scale(.95)}
   .card .dps{font-size:9px;color:#8fb2d4;margin-top:1px}
+  .card .cat{font-size:8px;font-weight:900;letter-spacing:.9px;margin-top:1px}
 
   /* ---------- tooltip ---------- */
   #tip{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));
@@ -429,6 +430,9 @@
   #selPanel .nm{font-weight:900;color:#fff;font-size:13.5px;letter-spacing:.6px;margin-bottom:5px;
     display:flex;justify-content:space-between;align-items:center}
   #selPanel .nm .cost{color:#ffd451;font-size:12px}
+  .catChip{display:inline-block;font-size:9px;font-weight:900;letter-spacing:1.1px;
+    border-radius:999px;padding:2px 7px;margin-bottom:6px;border:1px solid currentColor;
+    background:rgba(255,255,255,.06)}
   #selPanel .stat{display:flex;justify-content:space-between;font-size:11.5px;
     color:#93b4d4;padding:2px 0;border-bottom:1px solid rgba(120,190,255,.09)}
   #selPanel .stat:last-of-type{border-bottom:none}
@@ -489,6 +493,15 @@
   .pCard .price{color:#8fe6ff}
   .pCard .price.no{color:#ff7f8f}
   .shopFoot{margin-top:10px;font-size:11px;color:#7f9dbb;text-align:center;line-height:1.45}
+  .catTabs{display:flex;gap:5px;margin:0 0 8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .catTabs::-webkit-scrollbar{display:none}
+  .catTab{flex:0 0 auto;font-family:inherit;font-size:9.5px;font-weight:900;letter-spacing:1px;
+    padding:6px 10px;border-radius:999px;border:1px solid rgba(120,190,255,.25);
+    background:rgba(14,26,44,.8);color:#9bb6d8;cursor:pointer}
+  .catTab.on{background:rgba(95,200,255,.18);color:#fff;border-color:currentColor}
+  .catHead{grid-column:1/-1;font-size:10px;font-weight:900;letter-spacing:1.6px;
+    color:#7f9dbb;margin:2px 0 -2px;display:flex;align-items:center;gap:6px}
+  .catHead:after{content:"";flex:1;height:1px;background:rgba(120,190,255,.16)}
 
   /* ---------- profile ---------- */
   .chip{background:rgba(12,22,38,.86);border:1px solid rgba(120,190,255,.3);border-radius:11px;
@@ -698,6 +711,7 @@
 
 <div id="selPanel">
   <div class="nm"><span id="spName">PLEB</span><span class="cost" id="spCost">50g</span></div>
+  <div id="spCat"></div>
   <div class="stat"><span>Damage</span><b id="spDmg">11</b></div>
   <div class="stat"><span>Fire rate</span><b id="spRate">0.95/s</b></div>
   <div class="stat"><span>DPS</span><b id="spDps">10</b></div>
@@ -790,6 +804,7 @@
       <button class="tab" data-tab="mart" type="button">MART</button>
       <button class="tab" id="tabProfile" type="button">PROFILE</button>
     </div>
+    <div class="catTabs" id="catTabs"></div>
     <div class="shopGrid" id="shopGrid"></div>
     <div class="shopFoot" id="shopFoot"></div>
     <button class="big alt" id="shopClose">CLOSE</button>
@@ -926,16 +941,27 @@ const gz = r => (r - (ROWS-1)/2) * TILE;
 
 // ---------------- tower defs ----------------
 const TOWERS = {
-  basic:  { key:"basic",  model:"pleb_basic",  name:"PLEB",   em:"&#128100;", cost:50,  dmg:11,  rate:0.95, range:3.3, proj:"bolt",  col:0x35d0e8, desc:"Steady all-rounder. Cheap, reliable." },
-  scout:  { key:"scout",  model:"pleb_scout",  name:"SCOUT",  em:"&#127993;", cost:85,  dmg:5,   rate:3.2,  range:3.7, proj:"dart",  col:0x5fd66f, desc:"Rapid fire, low damage. Shreds small stuff." },
-  bomber: { key:"bomber", model:"pleb_bomber", name:"BOMBER", em:"&#128163;", cost:130, dmg:20,  rate:0.5,  range:2.9, proj:"bomb",  col:0xff9a35, aoe:1.5, desc:"Lobs bombs. Splash damage hits groups." },
-  mage:   { key:"mage",   model:"pleb_mage",   name:"MAGE",   em:"&#10024;", cost:155, dmg:9,   rate:1.05, range:3.5, proj:"orb",   col:0xff5f8f, slow:0.45, slowT:1.6, desc:"Frost orbs. Slows everything it hits." },
-  guard:  { key:"guard",  model:"pleb_guard",  name:"GUARD",  em:"&#128737;", cost:115, dmg:26,  rate:1.15, range:1.6, proj:"melee", col:0xa07fe0, desc:"Short range, heavy hits. Path guard." },
-  king:   { key:"king",   model:"pleb_king",   name:"KING",   em:"&#128081;", cost:280, dmg:46,  rate:0.52, range:5.6, proj:"beam",  col:0xffd451, desc:"Long range sniper. Deletes the big ones." },
-  brute:  { key:"brute",  model:"pleb_brute",  name:"BRUTE",  em:"&#128170;", cost:200, dmg:38,  rate:0.72, range:2.1, proj:"melee", col:0x8f5bff, desc:"Huge hits at arm's length. Nasty next to a bend." },
-  banner: { key:"banner", model:"pleb_banner", name:"BANNER", em:"&#127987;", cost:95,  dmg:6,   rate:1.7,  range:4.2, proj:"bolt",  col:0x4dffe1, aura:2.6, desc:"Weak shots, but every pleb nearby fires faster." }
+  basic:  { key:"basic",  cat:"damage",     model:"pleb_basic",  name:"PLEB",   em:"&#128100;", cost:50,  dmg:11,  rate:0.95, range:3.3, proj:"bolt",  col:0x35d0e8, desc:"Steady all-rounder. Cheap, reliable." },
+  scout:  { key:"scout",  cat:"damage",     model:"pleb_scout",  name:"SCOUT",  em:"&#127993;", cost:85,  dmg:5,   rate:3.2,  range:3.7, proj:"dart",  col:0x5fd66f, desc:"Rapid fire, low damage. Shreds small stuff." },
+  bomber: { key:"bomber", cat:"damage",     model:"pleb_bomber", name:"BOMBER", em:"&#128163;", cost:130, dmg:20,  rate:0.5,  range:2.9, proj:"bomb",  col:0xff9a35, aoe:1.5, desc:"Lobs bombs. Splash damage hits groups." },
+  mage:   { key:"mage",   cat:"controller", model:"pleb_mage",   name:"MAGE",   em:"&#10024;", cost:155, dmg:9,   rate:1.05, range:3.5, proj:"orb",   col:0xff5f8f, slow:0.45, slowT:1.6, desc:"Frost orbs. Slows everything it hits." },
+  guard:  { key:"guard",  cat:"defensive",  model:"pleb_guard",  name:"GUARD",  em:"&#128737;", cost:115, dmg:26,  rate:1.15, range:1.6, proj:"melee", col:0xa07fe0, desc:"Short range, heavy hits. Path guard." },
+  king:   { key:"king",   cat:"sniper",     model:"pleb_king",   name:"KING",   em:"&#128081;", cost:280, dmg:46,  rate:0.52, range:5.6, proj:"beam",  col:0xffd451, desc:"Long range sniper. Deletes the big ones." },
+  brute:  { key:"brute",  cat:"assassin",   model:"pleb_brute",  name:"BRUTE",  em:"&#128170;", cost:200, dmg:38,  rate:0.72, range:2.1, proj:"melee", col:0x8f5bff, desc:"Huge hits at arm's length. Nasty next to a bend." },
+  banner: { key:"banner", cat:"controller", model:"pleb_banner", name:"BANNER", em:"&#127987;", cost:95,  dmg:6,   rate:1.7,  range:4.2, proj:"bolt",  col:0x4dffe1, aura:2.6, desc:"Weak shots, but every pleb nearby fires faster." }
 };
 const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king"];
+
+// Role categories. Every pleb belongs to exactly one; the pack/mart groups on these.
+const CATS = {
+  sniper:     { name:"SNIPER",     em:"&#127919;", col:"#8fe6ff", desc:"Long reach. Picks off the big ones before they arrive." },
+  assassin:   { name:"ASSASSIN",   em:"&#128481;", col:"#c08cff", desc:"Brutal burst damage right on the path." },
+  damage:     { name:"DAMAGE",     em:"&#128165;", col:"#ff9a35", desc:"Reliable firepower. Your backbone." },
+  defensive:  { name:"DEFENSIVE",  em:"&#128737;", col:"#57e08c", desc:"Holds the line up close." },
+  controller: { name:"CONTROLLER", em:"&#10052;", col:"#ff5f8f", desc:"Slows and buffs. Shapes the whole fight." }
+};
+const CAT_ORDER = ["sniper","assassin","damage","defensive","controller"];
+function catOf(k){ return CATS[(TOWERS[k] && TOWERS[k].cat) || "damage"]; }
 
 // ---- PLEB PACK / PLEB MART -----------------------------------
 // Blep is the persistent currency: earn it by clearing waves, spend it in the
@@ -2263,6 +2289,7 @@ const SFX = (()=>{
   }
   return {
     unlock: ensure,
+    ui(){ blip(520, 0.06, "triangle", 0.2, 1.2); },
     place(){ blip(320, 0.13, "triangle", 0.5, 1.7); },
     sell(){ blip(520, 0.12, "sine", 0.4, 0.6); },
     shoot(kind){
@@ -2479,6 +2506,7 @@ function showPreview(pad, type){
   const panel = document.getElementById("selPanel");
   panel.classList.add("show", "preview");
   document.getElementById("spName").textContent = def.name;
+  setSpCat(def);
   document.getElementById("spCost").textContent = def.cost + "g";
   document.getElementById("spDmg").textContent = def.dmg;
   document.getElementById("spRate").textContent = def.rate.toFixed(2) + "/s";
@@ -2509,9 +2537,15 @@ function clearPreview(){
   }
 }
 
+function setSpCat(def){
+  const el = document.getElementById("spCat");
+  if(!el) return;
+  const c = catOf(def.key);
+  el.innerHTML = `<span class="catChip" style="color:${c.col}">${c.em} ${c.name}</span>`;
+}
+
 function effectText(def){
   if(def.aoe) return "Splash " + def.aoe;
-  if(def.slow) return "Slow " + Math.round((1-def.slow)*100) + "%";
   if(def.proj === "melee") return "Point blank";
   if(def.proj === "beam") return "Hitscan";
   return "Single target";
@@ -2589,6 +2623,7 @@ function selectTower(t){
     panel.classList.add("show");
     panel.classList.remove("preview");
     document.getElementById("spName").textContent = t.def.name;
+    setSpCat(t.def);
     document.getElementById("spCost").textContent = t.def.cost + "g";
     document.getElementById("spDmg").textContent = t.def.dmg;
     document.getElementById("spRate").textContent = t.def.rate.toFixed(2) + "/s";
@@ -2731,6 +2766,7 @@ function buildTray(){
     el.dataset.k = k;
     el.innerHTML = `<img class="thumb" src="${MODEL_BASE}thumb_${d.model}.png" alt="">
       <div class="nm">${d.name}</div>
+      <div class="cat" style="color:${catOf(k).col}">${catOf(k).name}</div>
       <div class="cost">${d.cost}g</div>
       <div class="dps">${Math.round(d.dmg*d.rate)} dps</div>`;
     el.addEventListener("click", ()=>{
@@ -2778,10 +2814,55 @@ function renderShop(){
     t.classList.toggle("on", t.dataset.tab === PACK.tab);
   });
 
+  renderCatTabs();
+
   const grid = document.getElementById("shopGrid");
   grid.innerHTML = "";
 
-  TOWER_ORDER.forEach(k=>{
+  const active = PACK.cat && CATS[PACK.cat] ? PACK.cat : null;
+  const groups = active ? [active] : CAT_ORDER;
+  groups.forEach(catKey=>{
+    const members = TOWER_ORDER.filter(k=>TOWERS[k].cat === catKey);
+    if(!members.length) return;
+    const c = CATS[catKey];
+    const head = document.createElement("div");
+    head.className = "catHead";
+    head.style.color = c.col;
+    head.innerHTML = `${c.em} ${c.name}`;
+    grid.appendChild(head);
+    members.forEach(k=>buildShopCard(grid, k, mart));
+  });
+
+  const foot = document.getElementById("shopFoot");
+  if(mart){
+    foot.innerHTML = `Blep is earned by clearing waves — harder waves pay more.<br>
+      Owned plebs stay yours forever. ${PACK.owned.length}/${TOWER_ORDER.length} unlocked.`;
+  } else {
+    foot.innerHTML = `Equip up to <b>${MAX_ARMY}</b> plebs — those are the cards in your build tray.<br>
+      ${PACK.equipped.length}/${MAX_ARMY} equipped.`;
+  }
+  document.getElementById("shopBlep").textContent = PACK.blep;
+}
+
+function renderCatTabs(){
+  const box = document.getElementById("catTabs");
+  if(!box) return;
+  const cur = PACK.cat || "all";
+  const mk = (key, label, col)=>{
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "catTab" + (key === cur ? " on" : "");
+    if(key !== "all") b.style.color = col;
+    b.textContent = label;
+    b.addEventListener("click", ()=>{ PACK.cat = key; SFX.ui(); renderShop(); });
+    return b;
+  };
+  box.innerHTML = "";
+  box.appendChild(mk("all", "ALL", "#9bb6d8"));
+  CAT_ORDER.forEach(k=>box.appendChild(mk(k, CATS[k].name, CATS[k].col)));
+}
+
+function buildShopCard(grid, k, mart){
     const d = TOWERS[k];
     const owned = isOwned(k), eq = isEquipped(k);
     const price = PLEB_UNLOCK[k] || 0;
@@ -2805,22 +2886,12 @@ function renderShop(){
     }
 
     el.innerHTML = `<img src="${MODEL_BASE}thumb_${d.model}.png" alt="">
-      <div class="pn">${d.name}</div>${status}
+      <div class="pn">${d.name}</div>
+      <div class="ps" style="color:${catOf(k).col}">${catOf(k).name}</div>${status}
       ${eq ? '<div class="badge">&#10003;</div>' : ""}`;
 
     el.addEventListener("click", ()=>mart ? buyPleb(k) : toggleEquip(k));
     grid.appendChild(el);
-  });
-
-  const foot = document.getElementById("shopFoot");
-  if(mart){
-    foot.innerHTML = `Blep is earned by clearing waves — harder waves pay more.<br>
-      Owned plebs stay yours forever. ${PACK.owned.length}/${TOWER_ORDER.length} unlocked.`;
-  } else {
-    foot.innerHTML = `Equip up to <b>${MAX_ARMY}</b> plebs — those are the cards in your build tray.<br>
-      ${PACK.equipped.length}/${MAX_ARMY} equipped.`;
-  }
-  document.getElementById("shopBlep").textContent = PACK.blep;
 }
 
 function buyPleb(k){
