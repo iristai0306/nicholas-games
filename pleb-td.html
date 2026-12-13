@@ -87,6 +87,41 @@
     box-shadow:0 8px 24px rgba(30,200,120,.35)}
   .big:active{transform:scale(.97)}
   .big.alt{background:linear-gradient(180deg,#3a8fe0,#1f63b0);box-shadow:0 8px 24px rgba(60,150,230,.3)}
+  .big.quit{background:linear-gradient(180deg,#d5453f,#8f2620);box-shadow:0 8px 24px rgba(200,60,50,.28)}
+  /* ---------- mode picker ---------- */
+  .modeRow{display:flex;gap:9px;margin:12px 0 4px}
+  .modeBtn{flex:1 1 0;text-align:left;font-family:inherit;cursor:pointer;
+    background:rgba(15,28,46,.72);border:1px solid rgba(120,190,255,.22);
+    border-radius:13px;padding:9px 11px;color:#9dbbd8;transition:.15s}
+  .modeBtn:active{transform:scale(.985)}
+  .modeBtn b{display:block;font-size:13px;letter-spacing:1.6px;color:#cfe9ff}
+  .modeBtn span{display:block;margin-top:3px;font-size:10.5px;line-height:1.3}
+  .modeBtn.on{border-color:#63e8ff;background:rgba(24,46,74,.9);
+    box-shadow:0 0 0 1px rgba(99,232,255,.4),0 0 18px rgba(60,180,255,.22)}
+  .modeBtn.on b{color:#fff}
+  /* ---------- leaderboard ---------- */
+  .panel.board{max-width:460px}
+  .boardTabs{display:flex;gap:5px;margin:12px 0 10px;overflow-x:auto;scrollbar-width:none}
+  .boardTabs::-webkit-scrollbar{display:none}
+  .boardTab{flex:0 0 auto;font-family:inherit;font-size:9.5px;font-weight:900;letter-spacing:.9px;
+    padding:7px 10px;border-radius:999px;border:1px solid rgba(120,190,255,.25);
+    background:rgba(14,26,44,.8);color:#9bb6d8;cursor:pointer}
+  .boardTab.on{background:rgba(95,200,255,.18);color:#fff;border-color:currentColor}
+  .boardList{max-height:46vh;overflow-y:auto;display:flex;flex-direction:column;gap:5px}
+  .boardRow{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:11px;
+    background:rgba(15,28,46,.66);border:1px solid rgba(120,190,255,.13);text-align:left}
+  .boardRow.me{border-color:#5fc8ff;background:rgba(29,122,224,.18)}
+  .boardRow .pos{flex:0 0 22px;font-size:12px;font-weight:900;color:#7f9dbb;text-align:center}
+  .boardRow.p1 .pos{color:#ffd451}
+  .boardRow.p2 .pos{color:#cfe0ee}
+  .boardRow.p3 .pos{color:#e0955a}
+  .boardRow .bt{flex:1 1 auto;min-width:0}
+  .boardRow .bt b{display:block;font-size:12.5px;letter-spacing:.5px;color:#e6f3ff;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .boardRow .bt span{display:block;font-size:9.5px;color:#7f9dbb;margin-top:2px;letter-spacing:.4px}
+  .boardRow .val{flex:0 0 auto;font-size:15px;font-weight:900;color:#8fe6ff;letter-spacing:.5px}
+  .boardEmpty{font-size:11.5px;color:#7f9dbb;text-align:center;padding:18px 6px;line-height:1.5}
+  .boardFoot{margin-top:9px;font-size:10.5px;color:#7f9dbb;text-align:center;line-height:1.4}
   /* ---------- map chooser ---------- */
   .panel.maps{max-width:520px}
   .mapList{display:flex;flex-direction:column;gap:10px;margin:14px 0 4px}
@@ -742,6 +777,7 @@
       <button class="edgeTab s1" id="packBtn2" type="button">PACK</button>
       <button class="edgeTab s2" id="martBtn2" type="button">MART</button>
       <button class="edgeTab" id="profBtn" type="button"><span class="avatar" id="profMenuAv">P</span>PROFILE</button>
+      <button class="edgeTab" id="boardBtn" type="button">LEADERBOARD</button>
       <button class="edgeTab s3" id="howBtn" type="button">HOW TO PLAY</button>
     </div>
     </div>
@@ -755,6 +791,14 @@
 <div class="ov hide" id="ovMap">
   <div class="panel maps">
     <h2>CHOOSE A MAP</h2>
+    <div class="modeRow" id="modeRow">
+      <button class="modeBtn on" data-mode="classic" type="button">
+        <b>CLASSIC</b><span>25 waves, then you win</span>
+      </button>
+      <button class="modeBtn" data-mode="endless" type="button">
+        <b>ENDLESS</b><span>Never stops. How far can you go?</span>
+      </button>
+    </div>
     <div class="mapList" id="mapList"></div>
     <button class="big alt" id="mapBack">BACK</button>
   </div>
@@ -790,6 +834,17 @@
     <button class="big" id="resumeBtn">RESUME</button>
     <button class="big alt" id="restartBtn">RESTART</button>
     <button class="big alt" id="viewBtn">RESET VIEW</button>
+    <button class="big quit" id="quitBtn">LEAVE MATCH</button>
+  </div>
+</div>
+
+<div class="ov hide" id="ovBoard">
+  <div class="panel board">
+    <h2>LEADERBOARD</h2>
+    <div class="boardTabs" id="boardTabs"></div>
+    <div class="boardList" id="boardList"></div>
+    <div class="boardFoot" id="boardFoot"></div>
+    <button class="big alt" id="boardClose">CLOSE</button>
   </div>
 </div>
 
@@ -1111,7 +1166,8 @@ const PROF = {
   bosses: 0,         // boss plebs killed
   blepEarned: 0,     // total Blep ever earned
   wins: 0,           // 25-wave runs completed
-  bestScore: 0
+  bestScore: 0,
+  bestDamage: 0
 };
 
 function loadProf(){
@@ -1172,6 +1228,76 @@ function profTag(){
 
 function profInitial(){ return (PROF.name || "P").charAt(0); }
 
+/* ============================================================
+   Leaderboards (local, one device)
+   Four boards, each keeps the top 10 runs:
+     endless — furthest wave survived in ENDLESS mode
+     level   — best rank tier reached (wave breaks the tie)
+     damage  — most total damage dealt in a single run
+     gold    — richest player (highest gold held at any point)
+   ============================================================ */
+const BOARD_KEY = "plebtd_board_v1";
+const BOARDS = {
+  endless: { name:"ENDLESS",  sub:"furthest wave in endless", unit:"WAVE",  dir:"max" },
+  level:   { name:"LEVEL",    sub:"highest rank reached",     unit:"",      dir:"max" },
+  damage:  { name:"DAMAGE",   sub:"most damage in one run",   unit:"",      dir:"max" },
+  gold:    { name:"RICHEST",  sub:"most gold held in one run", unit:"g",    dir:"max" }
+};
+const BOARD_ORDER = ["endless","level","damage","gold"];
+const BOARD_MAX = 10;
+let BOARD_TAB = "endless";
+let LEADER = { endless:[], level:[], damage:[], gold:[] };
+
+function loadBoard(){
+  try{
+    const raw = localStorage.getItem(BOARD_KEY);
+    if(raw){
+      const j = JSON.parse(raw);
+      BOARD_ORDER.forEach(k=>{
+        if(Array.isArray(j[k])){
+          LEADER[k] = j[k]
+            .filter(e=>e && typeof e.value === "number" && isFinite(e.value))
+            .map(e=>({ name:String(e.name||"PLEB").slice(0,14), value:Math.max(0,Math.floor(e.value)),
+                       tie:typeof e.tie === "number" ? e.tie : 0, at:Number(e.at)||0 }))
+            .sort((a,b)=> b.value - a.value || b.tie - a.tie)
+            .slice(0, BOARD_MAX);
+        }
+      });
+    }
+  }catch(e){}
+}
+
+function saveBoard(){
+  try{ localStorage.setItem(BOARD_KEY, JSON.stringify(LEADER)); }catch(e){}
+}
+
+// returns {pos, best} so the UI can brag when you crack the table
+function boardSubmit(cat, value, tie){
+  if(!BOARDS[cat] || !isFinite(value) || value <= 0) return null;
+  const list = LEADER[cat];
+  const entry = { name: PROF.name || "PLEB", value: Math.floor(value), tie: Math.floor(tie||0), at: Date.now() };
+  list.push(entry);
+  list.sort((a,b)=> b.value - a.value || b.tie - a.tie);
+  if(list.length > BOARD_MAX) list.length = BOARD_MAX;
+  const pos = list.indexOf(entry);
+  saveBoard();
+  return { pos: pos >= 0 ? pos + 1 : null, value: entry.value, isTop: pos === 0 };
+}
+
+function rankIdx(){ return PROF_TIERS.findIndex(t=>t.name === profRankInfo().name); }
+
+// Called once when a run ends (death, victory, or leaving the match).
+function recordRun(){
+  const out = {};
+  if(G.mode === "endless") out.endless = boardSubmit("endless", G.wave, 0);
+  out.damage = boardSubmit("damage", Math.round(G.damage), 0);
+  out.gold = boardSubmit("gold", Math.round(G.peakGold), 0);
+  const lvl = rankIdx() + 1;
+  out.level = boardSubmit("level", lvl, G.wave);
+  if(G.damage > (PROF.bestDamage || 0)){ PROF.bestDamage = Math.round(G.damage); saveProf(); }
+  return out;
+}
+
 function syncProfChrome(){
   const ini = profInitial();
   ["profChipAv","profMenuAv","profBigAv"].forEach(id=>{
@@ -1224,6 +1350,74 @@ function openProfile(){
 
 function closeProfile(){
   document.getElementById("ovProfile").classList.add("hide");
+}
+
+/* ============================================================
+   Leaderboard UI
+   ============================================================ */
+function fmtVal(cat, v){
+  if(cat === "gold") return Math.round(v).toLocaleString() + "g";
+  if(cat === "damage") return Math.round(v).toLocaleString();
+  if(cat === "level") return "LV " + v;
+  return String(v);
+}
+
+function renderBoardTabs(){
+  const box = document.getElementById("boardTabs");
+  if(!box) return;
+  box.innerHTML = "";
+  BOARD_ORDER.forEach(k=>{
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "boardTab" + (k === BOARD_TAB ? " on" : "");
+    b.textContent = BOARDS[k].name;
+    b.addEventListener("click", ()=>{ BOARD_TAB = k; SFX.ui(); renderBoard(); });
+    box.appendChild(b);
+  });
+}
+
+function renderBoard(){
+  renderBoardTabs();
+  const list = document.getElementById("boardList");
+  const foot = document.getElementById("boardFoot");
+  if(!list) return;
+  const rows = LEADER[BOARD_TAB] || [];
+  if(!rows.length){
+    list.innerHTML = `<div class="boardEmpty">Nothing on this board yet.<br>
+      Play a run in ${BOARD_TAB === "endless" ? "ENDLESS mode" : "any mode"} and set the first record.</div>`;
+  } else {
+    list.innerHTML = rows.map((r, i)=>{
+      const pos = i + 1;
+      const mine = r.name === (PROF.name || "PLEB");
+      const cls = "boardRow" + (mine ? " me" : "") + (pos <= 3 ? " p" + pos : "");
+      const tie = BOARD_TAB === "level" && r.tie ? ` \u00b7 wave ${r.tie}` : "";
+      return `<div class="${cls}">
+        <div class="pos">${pos === 1 ? "\u{1F947}" : pos === 2 ? "\u{1F948}" : pos === 3 ? "\u{1F949}" : pos}</div>
+        <div class="bt"><b>${r.name}${mine ? " (you)" : ""}</b><span>${rightAgo(r.at)}${tie}</span></div>
+        <div class="val">${fmtVal(BOARD_TAB, r.value)}</div>
+      </div>`;
+    }).join("");
+  }
+  foot.textContent = BOARDS[BOARD_TAB].sub + " \u00b7 top " + BOARD_MAX + " saved on this device";
+}
+
+function rightAgo(at){
+  if(!at) return "";
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if(s < 60) return "just now";
+  if(s < 3600) return Math.floor(s/60) + "m ago";
+  if(s < 86400) return Math.floor(s/3600) + "h ago";
+  return Math.floor(s/86400) + "d ago";
+}
+
+function openBoard(){
+  loadBoard();
+  renderBoard();
+  document.getElementById("ovBoard").classList.remove("hide");
+}
+
+function closeBoard(){
+  document.getElementById("ovBoard").classList.add("hide");
 }
 
 function renameProf(){
@@ -1950,6 +2144,9 @@ const G = {
   preview: null,        // {pad, type, armedAt}  -- staged, not charged until confirmed
   autoWave: false,      // auto-start next wave after a short build window
   autoT: 0,             // countdown to the next auto wave
+  damage: 0,            // total damage dealt this run (leaderboard)
+  peakGold: 220,        // highest gold held this run (leaderboard)
+  mode: "classic",      // "classic" (25 waves) or "endless"
 };
 const AUTO_WAVE_DELAY = 3.0;   // seconds of build time between waves
 
@@ -2105,6 +2302,8 @@ function spawnEnemy(typeKey, hpMul, spdMul){
 
 function damageEnemy(e, dmg){
   if(e.dead) return;
+  const applied = Math.min(dmg, Math.max(0, e.hp));
+  G.damage += applied;
   e.hp -= dmg;
   e.hpBar.visible = true;
   const f = Math.max(0, e.hp / e.maxHp);
@@ -2527,6 +2726,7 @@ function shake(a){ shakeAmt = Math.max(shakeAmt, a); }
    ============================================================ */
 function updateHUD(){
   syncAutoUI();
+  if(G.running && G.gold > G.peakGold) G.peakGold = G.gold;
   document.getElementById("gold").textContent = Math.floor(G.gold);
   document.getElementById("lives").textContent = Math.max(0, G.lives);
   document.getElementById("wave").textContent = G.wave;
@@ -3049,6 +3249,7 @@ function mapPreviewSVG(key){
 function openMapPicker(){
   const list = document.getElementById("mapList");
   list.innerHTML = "";
+  syncModeRow();
   MAP_ORDER.forEach(k=>{
     const m = MAPS[k];
     const el = document.createElement("button");
@@ -3071,6 +3272,17 @@ function openMapPicker(){
   });
   document.getElementById("ovStart").classList.add("hide");
   document.getElementById("ovMap").classList.remove("hide");
+}
+
+function syncModeRow(){
+  document.querySelectorAll("#modeRow .modeBtn").forEach(b=>{
+    b.classList.toggle("on", b.dataset.mode === (G.mode || "classic"));
+  });
+}
+
+function setMode(m){
+  G.mode = m === "endless" ? "endless" : "classic";
+  syncModeRow();
 }
 
 function loadSavedMap(){
@@ -3281,9 +3493,11 @@ function startGame(){
   // remove stray pads/towers from board rewritten? board is static, fine
 
   G.gold = 220; G.lives = 20; G.wave = 0; G.score = 0;
+  G.damage = 0; G.peakGold = 220;
   G.running = true; G.paused = false; G.over = false;
   G.autoPaused = false;
-  G.endless = false; G.waveActive = false; G.spawnQueue = [];
+  G.endless = G.mode === "endless";
+  G.waveActive = false; G.spawnQueue = [];
   G.autoT = 0;
   bumpProf("plays", 1);
   syncAutoUI();
@@ -3299,7 +3513,36 @@ function startGame(){
   document.getElementById("overTitle").textContent = "CORE LOST";
   buildTray();
   updateHUD();
-  flashBanner("DEFEND THE CORE");
+  flashBanner(G.mode === "endless" ? "ENDLESS — GOOD LUCK" : "DEFEND THE CORE");
+}
+
+function leaveMatch(){
+  // leaving counts as ending the run — record whatever was earned so far
+  if(G.running && !G.over){
+    if(G.score > PROF.bestScore){ PROF.bestScore = G.score; saveProf(); }
+    if(G.wave > 0){ saveBest(G.wave); refreshBestPill(); }
+    recordRun();
+  }
+  G.running = false;
+  G.paused = false;
+  G.over = true;
+  G.waveActive = false;
+  G.spawnQueue = [];
+  G.autoT = 0;
+  G.selectedType = null;
+  clearPreview();
+  selectTower(null);
+  enemies.forEach(e=>scene.remove(e.holder)); enemies.length = 0;
+  towers.forEach(t=>boardGroup.remove(t.holder)); towers.length = 0;
+  G.wave = 0; G.gold = 220; G.lives = 20; G.score = 0;
+  G.damage = 0; G.peakGold = 220;
+  pads.forEach(p=>{ p.tower = null; p.ring.material.opacity = 0.42; });
+  document.getElementById("pauseBtn").classList.remove("on");
+  document.getElementById("ovPause").classList.add("hide");
+  document.getElementById("ovOver").classList.add("hide");
+  document.getElementById("ovStart").classList.remove("hide");
+  updateHUD();
+  resetView();
 }
 
 function gameOver(){
@@ -3308,10 +3551,12 @@ function gameOver(){
   if(G.score > PROF.bestScore){ PROF.bestScore = G.score; saveProf(); }
   saveBest(G.wave);
   refreshBestPill();
+  const res = recordRun();
   SFX.gameover();
   document.getElementById("overTitle").textContent = "CORE LOST";
   document.getElementById("overBody").innerHTML =
-    `You held out for <b>${G.wave}</b> waves.<br>Score: <b>${G.score}</b>`;
+    `You held out for <b>${G.wave}</b> waves.<br>Score: <b>${G.score}</b><br>Damage dealt: <b>${Math.round(G.damage).toLocaleString()}</b>`
+    + (res.endless && res.endless.pos === 1 ? "<br><span style='color:#ffd451;font-size:12px'>\u{1F947} NEW ENDLESS RECORD!</span>" : "");
   document.getElementById("endlessBtn").style.display = "none";
   document.getElementById("ovOver").classList.remove("hide");
 }
@@ -3323,10 +3568,12 @@ function winGame(){
   bumpProf("wins", 1);
   saveBest(25);
   refreshBestPill();
+  const res = recordRun();
   SFX.waveClear();
   document.getElementById("overTitle").textContent = "VICTORY";
   document.getElementById("overBody").innerHTML =
-    `All 25 waves cleared. The core stands.<br>Score: <b>${G.score}</b>`;
+    `All 25 waves cleared. The core stands.<br>Score: <b>${G.score}</b><br>Damage dealt: <b>${Math.round(G.damage).toLocaleString()}</b>`
+    + (res.damage && res.damage.pos === 1 ? "<br><span style='color:#ffd451;font-size:12px'>\u{1F947} NEW DAMAGE RECORD!</span>" : "");
   document.getElementById("endlessBtn").style.display = "block";
   document.getElementById("ovOver").classList.remove("hide");
 }
@@ -3392,6 +3639,10 @@ function wireUI(){
   document.getElementById("profChip").addEventListener("click", ()=>{ SFX.unlock(); openProfile(); });
   document.getElementById("profBtn").addEventListener("click", ()=>{ SFX.unlock(); openProfile(); });
   document.getElementById("profClose").addEventListener("click", closeProfile);
+
+  // ---- leaderboard
+  document.getElementById("boardBtn").addEventListener("click", ()=>{ SFX.unlock(); openBoard(); });
+  document.getElementById("boardClose").addEventListener("click", closeBoard);
   document.getElementById("profRename").addEventListener("click", ()=>{ SFX.unlock(); renameProf(); });
   document.getElementById("tabProfile").addEventListener("click", ()=>{
     SFX.unlock(); openProfile(); renderShop();
@@ -3420,7 +3671,7 @@ function wireUI(){
   });
   document.getElementById("retryBtn").addEventListener("click", ()=>{ SFX.unlock(); startGame(); });
   document.getElementById("endlessBtn").addEventListener("click", ()=>{
-    G.endless = true; G.over = false; G.running = true;
+    G.endless = true; G.over = false; G.running = true; G.mode = "endless";
     document.getElementById("ovOver").classList.add("hide");
     showTip("Endless mode. How far can you go?", 2200);
   });
@@ -3457,6 +3708,10 @@ function wireUI(){
   document.getElementById("restartBtn").addEventListener("click", ()=>{
     document.getElementById("ovPause").classList.add("hide");
     startGame();
+  });
+  document.getElementById("quitBtn").addEventListener("click", leaveMatch);
+  document.querySelectorAll("#modeRow .modeBtn").forEach(b=>{
+    b.addEventListener("click", ()=>{ SFX.ui(); setMode(b.dataset.mode); });
   });
   document.getElementById("viewBtn").addEventListener("click", ()=>{
     resetView();
@@ -3499,6 +3754,7 @@ function boot(){
   initThree();
   loadPack();
   loadProf();
+  loadBoard();
   syncProfChrome();
   loadSavedMap();
   buildBoard();
