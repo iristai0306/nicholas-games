@@ -893,54 +893,119 @@ const MAPS = {
   },
   coiled: {
     name:"COILED",
-    blurb:"Two hard bends. Short path, brutal stacking.",
+    blurb:"One giant S down the board. Four sweeping curves, nowhere to hide.",
     theme:{ decor:"jungle", bg:0x07160f, tile:0x102518, path:0x3b3420, edge:0x7fd44f,
             pad:0x1a3324, ring:0x8ff77f, core:0x9dff7a, accent:"#8ff77f" },
     segs:[
-      [[0,0],[0,8]],
-      [[0,8],[11,8]],
-      [[11,8],[11,5]],
-      [[11,5],[3,5]],
-      [[3,5],[3,2]],
-      [[3,2],[9,2]]
+      [[0,2],[2,2]],
+      { arc:{ cx:4, cy:2, rad:2, from:180, to:270 } },
+      [[4,0],[8,0]],
+      { arc:{ cx:8, cy:2, rad:2, from:270, to:0 } },
+      [[10,2],[10,6]],
+      { arc:{ cx:8, cy:6, rad:2, from:0, to:90 } },
+      [[8,8],[2,8]],
+      { arc:{ cx:2, cy:6, rad:2, from:90, to:180 } },
+      [[0,6],[0,4]]
     ]
   },
   spiral: {
     name:"SPIRAL",
-    blurb:"Wraps itself twice. Longest run, spread your plebs thin.",
+    blurb:"Wraps itself twice on big rounded bends. Longest run on the board.",
     theme:{ decor:"lava", bg:0x160a07, tile:0x2a1512, path:0x4d2418, edge:0xff7a35,
             pad:0x3a1c14, ring:0xffa04f, core:0xff9a4f, accent:"#ffa04f" },
     segs:[
-      [[0,0],[11,0]],
-      [[11,0],[11,8]],
-      [[11,8],[0,8]],
-      [[0,8],[0,3]],
-      [[0,3],[8,3]],
-      [[8,3],[8,6]],
-      [[8,6],[3,6]]
+      [[0,8],[1,8]],
+      { arc:{ cx:1, cy:6, rad:2, from:90, to:0 } },
+      [[3,6],[3,3]],
+      { arc:{ cx:5, cy:3, rad:2, from:180, to:270 } },
+      [[5,1],[9,1]],
+      { arc:{ cx:9, cy:3, rad:2, from:270, to:0 } },
+      [[11,3],[11,6]],
+      { arc:{ cx:9, cy:6, rad:2, from:0, to:90 } },
+      [[9,8],[6,8]]
+    ]
+  },
+  crossroads: {
+    name:"CROSSROADS",
+    blurb:"The lane cuts straight back across itself twice. Two choke points, one shared middle.",
+    theme:{ decor:"void", bg:0x0d0a18, tile:0x151228, path:0x2a2450, edge:0x9b7bff,
+            pad:0x1a1633, ring:0xa98bff, core:0xc9a8ff, accent:"#c9a8ff" },
+    segs:[
+      [[0,4],[7,4]],
+      [[7,4],[7,1]],
+      [[7,1],[3,1]],
+      [[3,1],[3,7]],
+      [[3,7],[10,7]],
+      [[10,7],[10,4]],
+      [[10,4],[3,4]]
     ]
   }
 };
-const MAP_ORDER = ["outpost","coiled","spiral"];
+const MAP_ORDER = ["outpost","coiled","spiral","crossroads"];
 const MAP_KEY_STORE = "plebtd_map";
 let MAP_KEY = "outpost";
 let PATH_SEGMENTS = MAPS[MAP_KEY].segs;
 
+// Step from one cell to the next one cell at a time, so an arc's sampled points
+// become a continuous tile path the enemies can actually walk.
+function walkCells(cells, target){
+  const last = cells[cells.length-1];
+  let c = last[0], r = last[1];
+  const [tc, tr] = target;
+  let guard = 0;
+  while((c !== tc || r !== tr) && guard++ < 200){
+    if(c !== tc) c += Math.sign(tc - c);
+    else r += Math.sign(tr - r);
+    const tail = cells[cells.length-1];
+    if(tail[0] !== c || tail[1] !== r) cells.push([c,r]);
+  }
+}
+
 function expandPath(segs){
   const cells = [];
-  for(const [[c0,r0],[c1,r1]] of segs){
-    const dc = Math.sign(c1-c0), dr = Math.sign(r1-r0);
-    const steps = Math.abs(c1-c0) + Math.abs(r1-r0);
-    for(let i=0;i<=steps;i++){
-      const c = c0 + dc*i, r = r0 + dr*i;
-      const last = cells[cells.length-1];
-      if(!last || last[0]!==c || last[1]!==r) cells.push([c,r]);
+  const push = (c, r)=>{
+    c = Math.round(c); r = Math.round(r);
+    if(c < 0 || c > COLS-1 || r < 0 || r > ROWS-1) return;
+    const last = cells[cells.length-1];
+    if(!last || last[0]!==c || last[1]!==r) cells.push([c,r]);
+  };
+  for(const seg of segs){
+    if(Array.isArray(seg)){
+      // straight run
+      if(!cells.length){ push(seg[0][0], seg[0][1]); }
+      walkCells(cells, [seg[1][0], seg[1][1]]);
+    } else if(seg.arc){
+      const a = seg.arc;
+      const d2r = Math.PI/180;
+      const span = Math.abs(a.to - a.from);
+      const steps = Math.max(8, Math.ceil(span / 5));
+      for(let i=0;i<=steps;i++){
+        const t = (a.from + (a.to - a.from) * (i/steps)) * d2r;
+        const pc = a.cx + Math.cos(t) * a.rad;
+        const pr = a.cy + Math.sin(t) * a.rad;
+        if(!cells.length) push(pc, pr);
+        else walkCells(cells, [Math.round(pc), Math.round(pr)]);
+      }
     }
   }
   return cells;
 }
 let PATH_CELLS = expandPath(PATH_SEGMENTS);
 let PATH_KEY = new Set(PATH_CELLS.map(([c,r])=>c+","+r));
+
+// Cells the lane passes through more than once — that is a real crossing, where
+// two stretches of the same path overlap. Drawn with a bright plate so it reads.
+function findCrossings(cells){
+  const seen = new Map();
+  for(const [c,r] of cells){
+    const k = c+","+r;
+    seen.set(k, (seen.get(k)||0)+1);
+  }
+  const out = [];
+  seen.forEach((n,k)=>{ if(n > 1) out.push(k.split(",").map(Number)); });
+  return out;
+}
+let CROSS_CELLS = findCrossings(PATH_CELLS);
 
 const gx = c => (c - (COLS-1)/2) * TILE;
 const gz = r => (r - (ROWS-1)/2) * TILE;
@@ -1537,6 +1602,23 @@ function buildBoard(){
     boardGroup.add(m);
   });
 
+  // where the lane crosses back over itself, lay a brighter plate + cross bars
+  if(CROSS_CELLS.length){
+    const plateMat = new THREE.MeshBasicMaterial({color:TH.edge, transparent:true, opacity:0.42});
+    const barMat = new THREE.MeshBasicMaterial({color:TH.core, transparent:true, opacity:0.85});
+    CROSS_CELLS.forEach(([c,r])=>{
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(TILE*1.0, 0.014, TILE*1.0), plateMat);
+      plate.position.set(gx(c), 0.064, gz(r));
+      boardGroup.add(plate);
+      for(let k=0;k<2;k++){
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(TILE*0.82, 0.018, TILE*0.1), barMat);
+        bar.position.set(gx(c), 0.07, gz(r));
+        bar.rotation.y = k ? Math.PI/2 : 0;
+        boardGroup.add(bar);
+      }
+    });
+  }
+
   // path edge glow strip
   const edgeMat = new THREE.MeshBasicMaterial({color:TH.edge, transparent:true,
     opacity:TH.decor === "lava" ? 0.3 : 0.14});
@@ -1545,6 +1627,21 @@ function buildBoard(){
     m.position.set(gx(c), 0.056, gz(r));
     boardGroup.add(m);
   });
+
+  // lane markings: a chevron per few tiles, pointed the way the plebs walk
+  const markMat = new THREE.MeshBasicMaterial({color:TH.edge, transparent:true, opacity:0.5});
+  const chevGeo = new THREE.ConeGeometry(TILE*0.13, TILE*0.26, 3);
+  for(let i=0;i<PATH_CELLS.length-2;i+=3){
+    const [c0,r0] = PATH_CELLS[i], [c1,r1] = PATH_CELLS[i+3] || PATH_CELLS[i+1];
+    const dx = c1-c0, dr = r1-r0;
+    if(!dx && !dr) continue;
+    const ch = new THREE.Mesh(chevGeo, markMat);
+    ch.scale.y = 0.12;
+    ch.rotation.x = Math.PI/2;
+    ch.rotation.z = Math.atan2(dx, dr) + Math.PI;
+    ch.position.set(gx(c0), 0.075, gz(r0));
+    boardGroup.add(ch);
+  }
 
   // build pads: off-path tiles adjacent to path
   const padGeo = new THREE.CylinderGeometry(TILE*0.34, TILE*0.37, 0.10, 20);
@@ -1603,10 +1700,14 @@ function buildBoard(){
 /* ---- per-map scenery: what makes each battlefield feel different ---- */
 function freeTile(c, r){
   if(c < 0 || c >= COLS || r < 0 || r >= ROWS) return false;
-  if(PATH_KEY.has(c+","+r)) return false;
-  const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
-  // keep the build pads clear so scenery never hides a pad
-  return !dirs.some(([dc,dr])=>PATH_KEY.has((c+dc)+","+(r+dr)));
+  // one clear ring: keeps build pads and the lane itself free of props,
+  // but leaves the rest of the board open so maps feel decorated, not bare
+  for(let dc=-2;dc<=2;dc++){
+    for(let dr=-2;dr<=2;dr++){
+      if(Math.abs(dc) < 2 && Math.abs(dr) < 2 && PATH_KEY.has((c+dc)+","+(r+dr))) return false;
+    }
+  }
+  return true;
 }
 
 function buildScenery(TH){
@@ -1615,21 +1716,41 @@ function buildScenery(TH){
   for(let c=0;c<COLS;c++){
     for(let r=0;r<ROWS;r++){
       if(!freeTile(c,r)) continue;
-      if(rand() > 0.42) continue;
+      if(rand() > 0.78) continue;
       const x = gx(c) + (rand()-0.5)*0.5;
       const z = gz(r) + (rand()-0.5)*0.5;
       const g = new THREE.Group();
       g.position.set(x, 0, z);
       g.rotation.y = rand()*Math.PI*2;
-      if(TH.decor === "tech")      buildTechProp(g, rand);
-      else if(TH.decor === "jungle") buildJungleProp(g, rand);
-      else                          buildLavaProp(g, rand);
+      const pick = rand();
+      if(TH.decor === "tech")        buildTechProp(g, rand, pick);
+      else if(TH.decor === "jungle")  buildJungleProp(g, rand, pick);
+      else if(TH.decor === "void")    buildVoidProp(g, rand, pick);
+      else                            buildLavaProp(g, rand, pick);
       boardGroup.add(g);
     }
   }
 
+  // tall corner towers so the arena reads as a place, not a slab
+  const rimCol = RIM_COL[TH.decor] || 0x152740;
+  const corners = [[-1,-1],[1,-1],[-1,1],[1,1]];
+  corners.forEach(([sx,sz])=>{
+    const h = 1.6 + rand()*0.8;
+    const tower = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.55, h, 6),
+      new THREE.MeshStandardMaterial({color:rimCol, roughness:0.8, metalness:0.25})
+    );
+    tower.position.set(sx*((COLS/2)*TILE + 0.5), h/2, sz*((ROWS/2)*TILE + 0.5));
+    boardGroup.add(tower);
+    const lamp = new THREE.Mesh(
+      new THREE.SphereGeometry(0.13, 8, 8),
+      new THREE.MeshBasicMaterial({color:TH.core})
+    );
+    lamp.position.set(tower.position.x, h + 0.1, tower.position.z);
+    boardGroup.add(lamp);
+  });
+
   // border walls: an enclosing rim so each map reads as a sealed arena
-  const rimCol = TH.decor === "jungle" ? 0x1d3a22 : TH.decor === "lava" ? 0x3b1a12 : 0x152740;
   const rimMat = new THREE.MeshStandardMaterial({color:rimCol, roughness:0.9, metalness:0.15});
   const halfW = (COLS/2)*TILE + 0.55, halfH = (ROWS/2)*TILE + 0.55;
   const walls = [
@@ -1645,6 +1766,8 @@ function buildScenery(TH){
   });
 }
 
+const RIM_COL = { tech:0x152740, jungle:0x1d3a22, lava:0x3b1a12, void:0x241d44 };
+
 function mulberry(a){
   return function(){
     a |= 0; a = a + 0x6D2B79F5 | 0;
@@ -1654,51 +1777,134 @@ function mulberry(a){
   };
 }
 
-function buildTechProp(g, rand){
-  // antenna / server-bank silhouette
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(0.34, 0.5 + rand()*0.7, 0.34),
-    new THREE.MeshStandardMaterial({color:0x1b3352, roughness:0.55, metalness:0.6})
-  );
-  body.position.y = 0.25 + (body.geometry.parameters.height-0.5)/2;
-  g.add(body);
-  const cap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.085, 8, 8),
-    new THREE.MeshBasicMaterial({color:0x63e8ff})
-  );
-  cap.position.y = 0.5 + body.geometry.parameters.height + 0.05;
-  g.add(cap);
-}
-
-function buildJungleProp(g, rand){
-  // tree: trunk + stacked cones
-  const h = 0.7 + rand()*1.1;
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.07, 0.1, h, 6),
-    new THREE.MeshStandardMaterial({color:0x3b2a18, roughness:0.95})
-  );
-  trunk.position.y = h/2; g.add(trunk);
-  const leafMat = new THREE.MeshStandardMaterial({color:0x2f8f4a, roughness:0.85});
-  for(let i=0;i<3;i++){
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.42 - i*0.1, 0.5, 7), leafMat);
-    cone.position.y = h + 0.18 + i*0.3;
-    g.add(cone);
+/* ---- TECH: antenna masts, server banks, holo posts ---- */
+function buildTechProp(g, rand, pick){
+  if(pick < 0.40){
+    const hgt = 0.5 + rand()*0.7;
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, hgt, 0.34),
+      new THREE.MeshStandardMaterial({color:0x1b3352, roughness:0.55, metalness:0.6})
+    );
+    body.position.y = hgt/2 + 0.04; g.add(body);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8),
+      new THREE.MeshBasicMaterial({color:0x63e8ff}));
+    cap.position.y = hgt + 0.12; g.add(cap);
+  } else if(pick < 0.72){
+    // server bank: low wide box with light slots
+    const w = 0.7 + rand()*0.4, h = 0.34 + rand()*0.3;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.5),
+      new THREE.MeshStandardMaterial({color:0x172b45, roughness:0.4, metalness:0.7}));
+    body.position.y = h/2 + 0.04; g.add(body);
+    for(let i=0;i<3;i++){
+      const slot = new THREE.Mesh(new THREE.PlaneGeometry(w*0.72, 0.035),
+        new THREE.MeshBasicMaterial({color:i%2 ? 0x4fd8ff : 0x8fe6ff}));
+      slot.position.set(0, 0.1 + i*0.09, 0.251);
+      g.add(slot);
+    }
+  } else {
+    // holo post: thin pole with a floating ring
+    const hgt = 0.8 + rand()*0.6;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, hgt, 6),
+      new THREE.MeshStandardMaterial({color:0x2a4a70, roughness:0.35, metalness:0.8}));
+    pole.position.y = hgt/2 + 0.04; g.add(pole);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.025, 6, 16),
+      new THREE.MeshBasicMaterial({color:0x63e8ff, transparent:true, opacity:0.85}));
+    ring.position.y = hgt + 0.16;
+    ring.rotation.x = Math.PI/2.4;
+    g.add(ring);
   }
 }
 
-function buildLavaProp(g, rand){
-  // jagged rock spike with a hot tip
-  const h = 0.45 + rand()*0.9;
-  const rock = new THREE.Mesh(
-    new THREE.ConeGeometry(0.2 + rand()*0.16, h, 5),
-    new THREE.MeshStandardMaterial({color:0x2c1a16, roughness:0.9, metalness:0.1})
-  );
-  rock.position.y = h/2; rock.rotation.z = (rand()-0.5)*0.35; g.add(rock);
-  const glow = new THREE.Mesh(
-    new THREE.SphereGeometry(0.07, 6, 6),
-    new THREE.MeshBasicMaterial({color:0xff7a35})
-  );
-  glow.position.y = h + 0.02; g.add(glow);
+/* ---- JUNGLE: trees, bushes, boulders, mushrooms ---- */
+function buildJungleProp(g, rand, pick){
+  if(pick < 0.44){
+    const h = 0.7 + rand()*1.1;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, h, 6),
+      new THREE.MeshStandardMaterial({color:0x3b2a18, roughness:0.95}));
+    trunk.position.y = h/2; g.add(trunk);
+    const leafMat = new THREE.MeshStandardMaterial({color: rand() < 0.5 ? 0x2f8f4a : 0x3fae5a, roughness:0.85});
+    for(let i=0;i<3;i++){
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.42 - i*0.1, 0.5, 7), leafMat);
+      cone.position.y = h + 0.18 + i*0.3; g.add(cone);
+    }
+  } else if(pick < 0.70){
+    // bush cluster
+    const mat = new THREE.MeshStandardMaterial({color:0x2b7a3f, roughness:0.95});
+    for(let i=0;i<3;i++){
+      const s = 0.16 + rand()*0.16;
+      const b = new THREE.Mesh(new THREE.SphereGeometry(s, 7, 6), mat);
+      b.position.set((rand()-0.5)*0.4, s*0.8, (rand()-0.5)*0.4);
+      b.scale.y = 0.8; g.add(b);
+    }
+  } else if(pick < 0.88){
+    // boulder
+    const s = 0.18 + rand()*0.2;
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0),
+      new THREE.MeshStandardMaterial({color:0x51584f, roughness:1.0}));
+    rock.position.y = s*0.8; rock.rotation.set(rand(), rand(), rand()); g.add(rock);
+  } else {
+    // glowing mushrooms
+    const stemH = 0.14 + rand()*0.12;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, stemH, 6),
+      new THREE.MeshStandardMaterial({color:0xd9e8d0, roughness:0.9}));
+    stem.position.y = stemH/2; g.add(stem);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6, 0, Math.PI*2, 0, Math.PI/2),
+      new THREE.MeshBasicMaterial({color:0x9dff7a}));
+    cap.position.y = stemH; g.add(cap);
+  }
+}
+
+/* ---- LAVA: spikes, ember pools, cracked slabs ---- */
+function buildLavaProp(g, rand, pick){
+  if(pick < 0.45){
+    const h = 0.45 + rand()*0.9;
+    const rock = new THREE.Mesh(new THREE.ConeGeometry(0.2 + rand()*0.16, h, 5),
+      new THREE.MeshStandardMaterial({color:0x2c1a16, roughness:0.9, metalness:0.1}));
+    rock.position.y = h/2; rock.rotation.z = (rand()-0.5)*0.35; g.add(rock);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6),
+      new THREE.MeshBasicMaterial({color:0xff7a35}));
+    glow.position.y = h + 0.02; g.add(glow);
+  } else if(pick < 0.75){
+    // ember pool
+    const r = 0.24 + rand()*0.18;
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(r, 14),
+      new THREE.MeshBasicMaterial({color:0xff5f22, transparent:true, opacity:0.55}));
+    pool.rotation.x = -Math.PI/2; pool.position.y = 0.035; g.add(pool);
+    const core = new THREE.Mesh(new THREE.CircleGeometry(r*0.5, 12),
+      new THREE.MeshBasicMaterial({color:0xffd07a, transparent:true, opacity:0.8}));
+    core.rotation.x = -Math.PI/2; core.position.y = 0.04; g.add(core);
+  } else {
+    // cracked basalt slab leaning
+    const s = 0.28 + rand()*0.22;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(s*1.4, 0.1, s),
+      new THREE.MeshStandardMaterial({color:0x3a2320, roughness:0.85, emissive:0x7a2a08, emissiveIntensity:0.5}));
+    slab.position.y = 0.14; slab.rotation.set((rand()-0.5)*0.5, rand()*3, (rand()-0.5)*0.5);
+    g.add(slab);
+  }
+}
+
+/* ---- VOID: crystal shards, rune rings, floating stones ---- */
+function buildVoidProp(g, rand, pick){
+  if(pick < 0.45){
+    const h = 0.5 + rand()*0.9;
+    const cry = new THREE.Mesh(new THREE.ConeGeometry(0.14 + rand()*0.1, h, 4),
+      new THREE.MeshStandardMaterial({color:0x8f7bff, roughness:0.2, metalness:0.5,
+        emissive:0x5a3fc4, emissiveIntensity:0.7, transparent:true, opacity:0.92}));
+    cry.position.y = h/2; cry.rotation.y = rand()*3; g.add(cry);
+  } else if(pick < 0.75){
+    // rune ring hovering
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.02, 6, 18),
+      new THREE.MeshBasicMaterial({color:0xc9a8ff, transparent:true, opacity:0.7}));
+    ring.position.y = 0.35 + rand()*0.4;
+    ring.rotation.x = Math.PI/2 + (rand()-0.5);
+    g.add(ring);
+  } else {
+    // floating stone
+    const s = 0.13 + rand()*0.13;
+    const st = new THREE.Mesh(new THREE.OctahedronGeometry(s, 0),
+      new THREE.MeshStandardMaterial({color:0x3a3160, roughness:0.7, metalness:0.3}));
+    st.position.y = 0.35 + rand()*0.25; g.add(st);
+  }
 }
 
 /* ============================================================
@@ -1716,6 +1922,7 @@ function applyMap(key){
   PATH_SEGMENTS = MAPS[key].segs;
   PATH_CELLS = expandPath(PATH_SEGMENTS);
   PATH_KEY = new Set(PATH_CELLS.map(([c,r])=>c+","+r));
+  CROSS_CELLS = findCrossings(PATH_CELLS);
   if(window.__coreGroup) scene.remove(window.__coreGroup);
   buildBoard();
   try{ localStorage.setItem(MAP_KEY_STORE, key); }catch(e){}
@@ -2874,6 +3081,7 @@ function loadSavedMap(){
   PATH_SEGMENTS = MAPS[k].segs;
   PATH_CELLS = expandPath(PATH_SEGMENTS);
   PATH_KEY = new Set(PATH_CELLS.map(([c,r])=>c+","+r));
+  CROSS_CELLS = findCrossings(PATH_CELLS);
 }
 
 function buildTray(){
