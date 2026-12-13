@@ -879,6 +879,8 @@ const MAPS = {
   outpost: {
     name:"OUTPOST",
     blurb:"Long switchbacks. Pads on both sides of every lane.",
+    theme:{ decor:"tech", bg:0x0a1220, tile:0x0e1725, path:0x233e5c, edge:0x2f7fb8,
+            pad:0x14243a, ring:0x4fd8ff, core:0x63e8ff, accent:"#63e8ff" },
     segs:[
       [[0,7],[7,7]],
       [[7,7],[7,5]],
@@ -892,6 +894,8 @@ const MAPS = {
   coiled: {
     name:"COILED",
     blurb:"Two hard bends. Short path, brutal stacking.",
+    theme:{ decor:"jungle", bg:0x07160f, tile:0x102518, path:0x3b3420, edge:0x7fd44f,
+            pad:0x1a3324, ring:0x8ff77f, core:0x9dff7a, accent:"#8ff77f" },
     segs:[
       [[0,0],[0,8]],
       [[0,8],[11,8]],
@@ -904,6 +908,8 @@ const MAPS = {
   spiral: {
     name:"SPIRAL",
     blurb:"Wraps itself twice. Longest run, spread your plebs thin.",
+    theme:{ decor:"lava", bg:0x160a07, tile:0x2a1512, path:0x4d2418, edge:0xff7a35,
+            pad:0x3a1c14, ring:0xffa04f, core:0xff9a4f, accent:"#ffa04f" },
     segs:[
       [[0,0],[11,0]],
       [[11,0],[11,8]],
@@ -1493,6 +1499,12 @@ function buildBoard(){
   pads = []; pathMeshes = [];
   scene.add(boardGroup);
 
+  const TH = (MAPS[MAP_KEY] && MAPS[MAP_KEY].theme) || MAPS.outpost.theme;
+
+  // ambience follows the map so each one reads as a different place
+  if(scene.background) scene.background.setHex(TH.bg);
+  if(scene.fog) scene.fog.color.setHex(TH.bg);
+
   // base ground (once — it never changes with the map)
   if(!groundMesh){
     const groundMat = new THREE.MeshStandardMaterial({color:0x070c15, roughness:0.96, metalness:0.02});
@@ -1501,10 +1513,11 @@ function buildBoard(){
     groundMesh.position.y = -0.06;
     scene.add(groundMesh);
   }
+  if(groundMesh) groundMesh.material.color.setHex(TH.tile);
 
   // tile grid (subtle)
   const tileGeo = new THREE.BoxGeometry(TILE*0.90, 0.08, TILE*0.90);
-  const grassMat = new THREE.MeshStandardMaterial({color:0x0e1725, roughness:0.94, metalness:0.03});
+  const grassMat = new THREE.MeshStandardMaterial({color:TH.tile, roughness:0.94, metalness:0.03});
   for(let c=0;c<COLS;c++){
     for(let r=0;r<ROWS;r++){
       if(PATH_KEY.has(c+","+r)) continue;
@@ -1515,7 +1528,8 @@ function buildBoard(){
   }
 
   // path tiles
-  const pathMat = new THREE.MeshStandardMaterial({color:0x233e5c, roughness:0.72, metalness:0.08, emissive:0x081725, emissiveIntensity:0.7});
+  const pathMat = new THREE.MeshStandardMaterial({color:TH.path, roughness:0.72, metalness:0.08,
+    emissive:TH.path, emissiveIntensity:TH.decor === "lava" ? 0.55 : 0.18});
   const pathGeo = new THREE.BoxGeometry(TILE*1.00, 0.12, TILE*1.00);
   PATH_CELLS.forEach(([c,r])=>{
     const m = new THREE.Mesh(pathGeo, pathMat);
@@ -1524,7 +1538,8 @@ function buildBoard(){
   });
 
   // path edge glow strip
-  const edgeMat = new THREE.MeshBasicMaterial({color:0x2f7fb8, transparent:true, opacity:0.14});
+  const edgeMat = new THREE.MeshBasicMaterial({color:TH.edge, transparent:true,
+    opacity:TH.decor === "lava" ? 0.3 : 0.14});
   PATH_CELLS.forEach(([c,r])=>{
     const m = new THREE.Mesh(new THREE.BoxGeometry(TILE*0.99, 0.012, TILE*0.99), edgeMat);
     m.position.set(gx(c), 0.056, gz(r));
@@ -1533,9 +1548,10 @@ function buildBoard(){
 
   // build pads: off-path tiles adjacent to path
   const padGeo = new THREE.CylinderGeometry(TILE*0.34, TILE*0.37, 0.10, 20);
-  const padMat = new THREE.MeshStandardMaterial({color:0x14243a, roughness:0.4, metalness:0.55, emissive:0x0b2138, emissiveIntensity:0.9});
+  const padMat = new THREE.MeshStandardMaterial({color:TH.pad, roughness:0.4, metalness:0.55,
+    emissive:TH.pad, emissiveIntensity:0.9});
   const ringGeo = new THREE.RingGeometry(TILE*0.30, TILE*0.37, 24);
-  const ringMat = new THREE.MeshBasicMaterial({color:0x4fd8ff, transparent:true, opacity:0.42, side:THREE.DoubleSide});
+  const ringMat = new THREE.MeshBasicMaterial({color:TH.ring, transparent:true, opacity:0.42, side:THREE.DoubleSide});
 
   const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
   for(let c=0;c<COLS;c++){
@@ -1562,16 +1578,16 @@ function buildBoard(){
   const coreG = new THREE.Group();
   coreG.position.set(gx(ec), 0, gz(er));
 
-  const pedMat = new THREE.MeshStandardMaterial({color:0x25405f, roughness:0.5, metalness:0.4});
+  const pedMat = new THREE.MeshStandardMaterial({color:TH.pad, roughness:0.5, metalness:0.4});
   const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.68, 0.26, 8), pedMat);
   ped.position.y = 0.13; coreG.add(ped);
 
-  const coreMat = new THREE.MeshStandardMaterial({color:0x63e8ff, emissive:0x1e93b8, emissiveIntensity:1.0,
+  const coreMat = new THREE.MeshStandardMaterial({color:TH.core, emissive:TH.core, emissiveIntensity:0.55,
     roughness:0.18, metalness:0.35, transparent:true, opacity:0.94});
   const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 0), coreMat);
   core.position.y = 0.86; coreG.add(core);
 
-  const haloMat = new THREE.MeshBasicMaterial({color:0x63e8ff, transparent:true, opacity:0.18, side:THREE.DoubleSide});
+  const haloMat = new THREE.MeshBasicMaterial({color:TH.core, transparent:true, opacity:0.18, side:THREE.DoubleSide});
   const halo = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.78, 28), haloMat);
   halo.rotation.x = -Math.PI/2; halo.position.y = 0.28; coreG.add(halo);
 
@@ -1580,7 +1596,109 @@ function buildBoard(){
   window.__coreHalo = halo;
   window.__coreGroup = coreG;
 
+  buildScenery(TH);
   rebuildWaypoints();
+}
+
+/* ---- per-map scenery: what makes each battlefield feel different ---- */
+function freeTile(c, r){
+  if(c < 0 || c >= COLS || r < 0 || r >= ROWS) return false;
+  if(PATH_KEY.has(c+","+r)) return false;
+  const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+  // keep the build pads clear so scenery never hides a pad
+  return !dirs.some(([dc,dr])=>PATH_KEY.has((c+dc)+","+(r+dr)));
+}
+
+function buildScenery(TH){
+  const rand = mulberry(7 + MAP_KEY.length * 31);
+  // deterministic scatter across the free tiles around the board edge
+  for(let c=0;c<COLS;c++){
+    for(let r=0;r<ROWS;r++){
+      if(!freeTile(c,r)) continue;
+      if(rand() > 0.42) continue;
+      const x = gx(c) + (rand()-0.5)*0.5;
+      const z = gz(r) + (rand()-0.5)*0.5;
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rand()*Math.PI*2;
+      if(TH.decor === "tech")      buildTechProp(g, rand);
+      else if(TH.decor === "jungle") buildJungleProp(g, rand);
+      else                          buildLavaProp(g, rand);
+      boardGroup.add(g);
+    }
+  }
+
+  // border walls: an enclosing rim so each map reads as a sealed arena
+  const rimCol = TH.decor === "jungle" ? 0x1d3a22 : TH.decor === "lava" ? 0x3b1a12 : 0x152740;
+  const rimMat = new THREE.MeshStandardMaterial({color:rimCol, roughness:0.9, metalness:0.15});
+  const halfW = (COLS/2)*TILE + 0.55, halfH = (ROWS/2)*TILE + 0.55;
+  const walls = [
+    [0, -halfH, COLS*TILE + 1.1, 0.55],
+    [0,  halfH, COLS*TILE + 1.1, 0.55],
+    [-halfW, 0, 0.55, ROWS*TILE + 1.1],
+    [ halfW, 0, 0.55, ROWS*TILE + 1.1]
+  ];
+  walls.forEach(([x,z,w,d])=>{
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d), rimMat);
+    m.position.set(x, 0.16, z);
+    boardGroup.add(m);
+  });
+}
+
+function mulberry(a){
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function buildTechProp(g, rand){
+  // antenna / server-bank silhouette
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.34, 0.5 + rand()*0.7, 0.34),
+    new THREE.MeshStandardMaterial({color:0x1b3352, roughness:0.55, metalness:0.6})
+  );
+  body.position.y = 0.25 + (body.geometry.parameters.height-0.5)/2;
+  g.add(body);
+  const cap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.085, 8, 8),
+    new THREE.MeshBasicMaterial({color:0x63e8ff})
+  );
+  cap.position.y = 0.5 + body.geometry.parameters.height + 0.05;
+  g.add(cap);
+}
+
+function buildJungleProp(g, rand){
+  // tree: trunk + stacked cones
+  const h = 0.7 + rand()*1.1;
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.07, 0.1, h, 6),
+    new THREE.MeshStandardMaterial({color:0x3b2a18, roughness:0.95})
+  );
+  trunk.position.y = h/2; g.add(trunk);
+  const leafMat = new THREE.MeshStandardMaterial({color:0x2f8f4a, roughness:0.85});
+  for(let i=0;i<3;i++){
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.42 - i*0.1, 0.5, 7), leafMat);
+    cone.position.y = h + 0.18 + i*0.3;
+    g.add(cone);
+  }
+}
+
+function buildLavaProp(g, rand){
+  // jagged rock spike with a hot tip
+  const h = 0.45 + rand()*0.9;
+  const rock = new THREE.Mesh(
+    new THREE.ConeGeometry(0.2 + rand()*0.16, h, 5),
+    new THREE.MeshStandardMaterial({color:0x2c1a16, roughness:0.9, metalness:0.1})
+  );
+  rock.position.y = h/2; rock.rotation.z = (rand()-0.5)*0.35; g.add(rock);
+  const glow = new THREE.Mesh(
+    new THREE.SphereGeometry(0.07, 6, 6),
+    new THREE.MeshBasicMaterial({color:0xff7a35})
+  );
+  glow.position.y = h + 0.02; g.add(glow);
 }
 
 /* ============================================================
@@ -2706,15 +2824,18 @@ function refreshBestPill(){
 // Tiny top-down preview of a map's path, drawn as an SVG grid.
 function mapPreviewSVG(key){
   const cells = expandPath(MAPS[key].segs);
+  const TH = MAPS[key].theme || MAPS.outpost.theme;
+  const hex = n => "#" + n.toString(16).padStart(6, "0");
   const w = 74 / COLS, h = 52 / ROWS;
   const rects = cells.map(([c,r])=>
-    `<rect x="${(c*w).toFixed(2)}" y="${(r*h).toFixed(2)}" width="${(w+0.4).toFixed(2)}" height="${(h+0.4).toFixed(2)}" fill="#3f8fc4"/>`
+    `<rect x="${(c*w).toFixed(2)}" y="${(r*h).toFixed(2)}" width="${(w+0.4).toFixed(2)}" height="${(h+0.4).toFixed(2)}" fill="${hex(TH.path)}"/>`
   ).join("");
   const [sc,sr] = cells[0], [ec,er] = cells[cells.length-1];
   return `<svg viewBox="0 0 74 52" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <rect x="0" y="0" width="74" height="52" fill="${hex(TH.tile)}"/>
     ${rects}
     <circle cx="${(sc*w+w/2).toFixed(2)}" cy="${(sr*h+h/2).toFixed(2)}" r="2.6" fill="#8fffa8"/>
-    <circle cx="${(ec*w+w/2).toFixed(2)}" cy="${(er*h+h/2).toFixed(2)}" r="2.9" fill="#63e8ff"/>
+    <circle cx="${(ec*w+w/2).toFixed(2)}" cy="${(er*h+h/2).toFixed(2)}" r="2.9" fill="${TH.accent}"/>
   </svg>`;
 }
 
