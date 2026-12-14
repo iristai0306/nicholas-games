@@ -103,6 +103,18 @@
   .modeBtn span{display:block;margin-top:3px;font-size:10.5px;line-height:1.3}
   .modeBtn.on{border-color:#63e8ff;background:rgba(24,46,74,.9);
     box-shadow:0 0 0 1px rgba(99,232,255,.4),0 0 18px rgba(60,180,255,.22)}
+  /* ---------- difficulty ---------- */
+  .diffHead{margin:12px 0 6px;font-size:10px;letter-spacing:2.4px;font-weight:900;
+    color:#8dc0ea;text-align:left}
+  .diffHead b{color:#fff;letter-spacing:1.4px}
+  .diffRow{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}
+  .diffRow::-webkit-scrollbar{display:none}
+  .diffBtn{flex:0 0 auto;font-family:inherit;font-size:10px;font-weight:900;letter-spacing:1px;
+    padding:8px 10px;border-radius:10px;border:1px solid rgba(120,190,255,.25);
+    background:rgba(14,26,44,.8);color:#9bb6d8;cursor:pointer;white-space:nowrap}
+  .diffBtn:active{transform:scale(.97)}
+  .diffBtn.on{background:rgba(95,200,255,.2);color:#fff;border-color:#63e8ff;
+    box-shadow:0 0 0 1px rgba(99,232,255,.35)}
   .modeBtn.on b{color:#fff}
   /* ---------- leaderboard ---------- */
   .panel.board{max-width:460px}
@@ -835,6 +847,8 @@
         <b>ENDLESS</b><span>Never stops. How far can you go?</span>
       </button>
     </div>
+    <div class="diffHead">DIFFICULTY — <b id="diffCur">MEDIUM</b></div>
+    <div class="diffRow" id="diffRow"></div>
     <div class="mapList" id="mapList"></div>
     <button class="big alt" id="mapBack">BACK</button>
   </div>
@@ -1169,9 +1183,13 @@ const TOWERS = {
   tesla:  { key:"tesla",  cat:"controller", model:"pleb_mage",   name:"TESLA",  em:"&#9889;", cost:170, dmg:7,   rate:1.45, range:3.2, proj:"bolt",  col:0x7fd4ff, tint:0x7fd4ff, slow:0.30, slowT:1.2, desc:"Zaps in quick arcs and slows. Cheap crowd control." },
   cannon: { key:"cannon", cat:"damage",     model:"pleb_bomber", name:"CANNON", em:"&#128293;", cost:240, dmg:34,  rate:0.40, range:3.1, proj:"bomb",  col:0xff6a3d, tint:0xff6a3d, aoe:2.0, desc:"Slow to reload, huge splash. Melts big clumps." },
   reaper: { key:"reaper", cat:"assassin",   model:"pleb_brute",  name:"REAPER", em:"&#9760;", cost:260, dmg:60,  rate:0.50, range:1.9, proj:"melee", col:0xff4d6a, tint:0x6a1030, desc:"Enormous point-blank hits. Deletes tanks at a bend." },
-  watch:  { key:"watch",  cat:"sniper",     model:"pleb_scout",  name:"WATCH",  em:"&#128373;", cost:225, dmg:22,  rate:1.20, range:6.2, proj:"beam",  col:0xd8f4ff, tint:0xd8f4ff, desc:"Hitscan sniper with huge reach. Picks off runners." }
+  watch:  { key:"watch",  cat:"sniper",     model:"pleb_scout",  name:"WATCH",  em:"&#128373;", cost:225, dmg:22,  rate:1.20, range:6.2, proj:"beam",  col:0xd8f4ff, tint:0xd8f4ff, desc:"Hitscan sniper with huge reach. Picks off runners." },
+  // personal plebs — one for Nicholas, one for Wayne. Always owned, can't be bought.
+  nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:90,  dmg:30,  rate:1.70, range:4.6, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, personal:true, desc:"Nicholas's own pleb. Fast, far and hits like a truck." },
+  wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:90,  dmg:24,  rate:1.55, range:4.3, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.5, slowT:1.6, personal:true, desc:"Wayne's pleb. Slows everything it touches." }
 };
-const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch"];
+const PERSONAL_PLEBS = ["nick","wayne"];
+const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","nick","wayne"];
 
 // Role categories. Every pleb belongs to exactly one; the pack/mart groups on these.
 const CATS = {
@@ -1191,7 +1209,8 @@ const MAX_ARMY = 6;
 const PLEB_UNLOCK = {
   basic:0, scout:0, guard:0,
   bomber:120, mage:150, banner:180, brute:220, king:300,
-  tesla:200, cannon:280, reaper:320, watch:260
+  tesla:200, cannon:280, reaper:320, watch:260,
+  nick:0, wayne:0
 };
 const PACK_KEY = "plebtd_pack_v1";
 
@@ -1232,7 +1251,12 @@ function loadPack(){
   }catch(e){}
   // always at least the starter set
   ["basic","scout","guard"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
+  // personal plebs are always owned and get a slot in the pack if there is room
+  PERSONAL_PLEBS.forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PACK.equipped = PACK.equipped.filter(k=>PACK.owned.includes(k)).slice(0, MAX_ARMY);
+  PERSONAL_PLEBS.forEach(k=>{
+    if(!PACK.equipped.includes(k) && PACK.equipped.length < MAX_ARMY) PACK.equipped.push(k);
+  });
   if(!PACK.equipped.length) PACK.equipped = PACK.owned.slice(0, MAX_ARMY);
 }
 
@@ -1899,8 +1923,8 @@ function adminHandle(key){
       savePack();
       break;
     case "wipepack":
-      PACK.owned = ["basic","scout","guard"];
-      PACK.equipped = ["basic","scout","guard"];
+      PACK.owned = ["basic","scout","guard"].concat(PERSONAL_PLEBS);
+      PACK.equipped = ["basic","scout","guard"].concat(PERSONAL_PLEBS);
       PACK.blep = 0;
       savePack();
       break;
@@ -3014,11 +3038,13 @@ function fire(t, target){
    ============================================================ */
 function waveComposition(n){
   const endless = !!G.endless || G.mode === "endless";
+  const dif = diffDef();
   const list = [];
   // endless ramps far softer: fewer bodies, gentler hp/speed curve. Classic is untuned.
-  const count = endless
+  const baseCount = endless
     ? Math.min(5 + Math.floor(n * 1.05), 24)
     : Math.min(6 + Math.floor(n * 1.6), 34);
+  const count = Math.max(1, Math.round(baseCount * dif.count));
 
   for(let i=0;i<count;i++){
     let t = "grunt";
@@ -3030,14 +3056,15 @@ function waveComposition(n){
   if(n % 5 === 0){
     list.push("boss");
   }
-  const hpMul  = endless
+  const hpMul  = (endless
     ? 1 + (n-1) * 0.30
-    : 1 + (n-1) * 0.55;
-  const spdMul = endless
+    : 1 + (n-1) * 0.55) * dif.hp;
+  const spdMul = (endless
     ? 1 + Math.min((n-1) * 0.016, 0.32)
-    : 1 + Math.min((n-1) * 0.028, 0.55);
-  // endless pays more per wave so you can keep building as it climbs
-  const goldMul = endless ? 1 + Math.min((n-1) * 0.05, 1.4) : 1;
+    : 1 + Math.min((n-1) * 0.028, 0.55)) * dif.spd;
+  // endless pays more per wave so you can keep building as it climbs;
+  // harder difficulties pay a bit more per kill so the ramp stays affordable
+  const goldMul = (endless ? 1 + Math.min((n-1) * 0.05, 1.4) : 1) * (0.8 + dif.hp * 0.2);
   return {list, hpMul, spdMul, goldMul};
 }
 
@@ -3876,6 +3903,7 @@ function openMapPicker(){
   const list = document.getElementById("mapList");
   list.innerHTML = "";
   syncModeRow();
+  buildDiffRow();
   MAP_ORDER.forEach(k=>{
     const m = MAPS[k];
     const el = document.createElement("button");
@@ -3909,6 +3937,58 @@ function syncModeRow(){
 function setMode(m){
   G.mode = m === "endless" ? "endless" : "classic";
   syncModeRow();
+}
+
+// ---- difficulty ---------------------------------------------
+// Chosen before a match. Scales enemy hp / speed / count, plus your starting
+// gold and core lives. NOOB is a sandbox, IMPOSSIBLE is for show-offs.
+const DIFFS = [
+  { key:"noob",      name:"NOOB",      hp:0.50, spd:0.85, count:0.75, lives:30, gold:400 },
+  { key:"easy",      name:"EASY",      hp:0.75, spd:0.92, count:0.90, lives:25, gold:320 },
+  { key:"medium",    name:"MEDIUM",    hp:1.00, spd:1.00, count:1.00, lives:20, gold:220 },
+  { key:"average",   name:"AVERAGE",   hp:1.25, spd:1.05, count:1.10, lives:18, gold:200 },
+  { key:"hard",      name:"HARD",      hp:1.60, spd:1.12, count:1.20, lives:15, gold:170 },
+  { key:"veryhard",  name:"VERY HARD", hp:2.00, spd:1.20, count:1.30, lives:12, gold:150 },
+  { key:"pro",       name:"PRO",       hp:2.60, spd:1.30, count:1.45, lives:9,  gold:130 },
+  { key:"impossible",name:"IMPOSSIBLE",hp:3.40, spd:1.42, count:1.60, lives:5,  gold:110 }
+];
+const DIFF_KEY_STORE = "plebtd_diff";
+let DIFF = "medium";
+function loadDiff(){
+  try{
+    const k = localStorage.getItem(DIFF_KEY_STORE);
+    if(k && DIFFS.some(d=>d.key===k)) DIFF = k;
+  }catch(e){}
+}
+function diffDef(){ return DIFFS.find(d=>d.key===DIFF) || DIFFS[2]; }
+function setDiff(k){
+  if(!DIFFS.some(d=>d.key===k)) return;
+  DIFF = k;
+  try{ localStorage.setItem(DIFF_KEY_STORE, k); }catch(e){}
+  syncDiffRow();
+  SFX.ui();
+}
+function buildDiffRow(){
+  const box = document.getElementById("diffRow");
+  if(!box) return;
+  box.innerHTML = "";
+  DIFFS.forEach(d=>{
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "diffBtn" + (d.key === DIFF ? " on" : "");
+    b.dataset.diff = d.key;
+    b.textContent = d.name;
+    b.addEventListener("click", ()=>setDiff(d.key));
+    box.appendChild(b);
+  });
+  syncDiffRow();
+}
+function syncDiffRow(){
+  document.querySelectorAll("#diffRow .diffBtn").forEach(b=>{
+    b.classList.toggle("on", b.dataset.diff === DIFF);
+  });
+  const c = document.getElementById("diffCur");
+  if(c) c.textContent = diffDef().name;
 }
 
 function loadSavedMap(){
@@ -4042,7 +4122,7 @@ function buildShopCard(grid, k, mart){
     let status;
     if(mart){
       status = owned
-        ? '<span class="ps" style="color:#57e08c">OWNED</span>'
+        ? `<span class="ps" style="color:${d.personal ? "#8fe6ff" : "#57e08c"}">${d.personal ? "PERSONAL" : "OWNED"}</span>`
         : `<span class="ps price${PACK.blep < price ? " no" : ""}"><i class="blepDot sm"></i>${price}</span>`;
     } else {
       status = !owned
@@ -4118,8 +4198,9 @@ function startGame(){
   pads.forEach(p=>{ p.tower = null; p.ring.material.opacity = 0.42; });
   // remove stray pads/towers from board rewritten? board is static, fine
 
-  G.gold = 220; G.lives = 20; G.wave = 0; G.score = 0;
-  G.damage = 0; G.peakGold = 220; G.recorded = false; G.bankedDamage = 0;
+  const dif = diffDef();
+  G.gold = dif.gold; G.lives = dif.lives; G.wave = 0; G.score = 0;
+  G.damage = 0; G.peakGold = dif.gold; G.recorded = false; G.bankedDamage = 0;
   // NOTE: admin taint is deliberately NOT reset here. If admin was touched
   // before starting (e.g. OP damage from the menu) this run must stay tainted.
   // It clears only when the run ends (leaveMatch) or via the CLEAN RUN button.
@@ -4142,7 +4223,7 @@ function startGame(){
   document.getElementById("overTitle").textContent = "CORE LOST";
   buildTray();
   updateHUD();
-  flashBanner(G.mode === "endless" ? "ENDLESS — GOOD LUCK" : "DEFEND THE CORE");
+  flashBanner(G.mode === "endless" ? "ENDLESS · " + dif.name : dif.name + " · DEFEND THE CORE");
 }
 
 function leaveMatch(){
@@ -4163,8 +4244,8 @@ function leaveMatch(){
   selectTower(null);
   enemies.forEach(e=>scene.remove(e.holder)); enemies.length = 0;
   towers.forEach(t=>boardGroup.remove(t.holder)); towers.length = 0;
-  G.wave = 0; G.gold = 220; G.lives = 20; G.score = 0;
-  G.damage = 0; G.peakGold = 220;
+  G.wave = 0; G.gold = diffDef().gold; G.lives = diffDef().lives; G.score = 0;
+  G.damage = 0; G.peakGold = diffDef().gold;
   // run is over, so the taint clears for the NEXT run
   ADMIN.dirty = false;
   ADMIN.dmgMul = 1; ADMIN.rateMul = 1; ADMIN.rangeMul = 1;
@@ -4403,6 +4484,7 @@ function boot(){
   initThree();
   loadPack();
   loadProf();
+  loadDiff();
   loadBoard();
   syncProfChrome();
   loadSavedMap();
