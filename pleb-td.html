@@ -18,7 +18,7 @@
   canvas{display:block;width:100%;height:100%}
 
   /* ---------- HUD ---------- */
-  #hud{position:fixed;top:0;left:0;right:0;display:flex;gap:8px;padding:8px 10px;
+  #hud{position:fixed;top:0;left:0;right:0;display:flex;flex-wrap:wrap;gap:8px;padding:8px 10px;
     pointer-events:none;z-index:20;align-items:flex-start;justify-content:space-between}
   .stats{display:flex;gap:6px;flex-wrap:wrap}
   .pill{background:rgba(12,22,38,.82);border:1px solid rgba(120,190,255,.28);
@@ -31,7 +31,8 @@
   .pill.wave b{color:#7ee0ff}
   .pill.score b{color:#b6ff8a}
   .pill.dmg b{color:#ff9a35}
-  #rightTop{display:flex;gap:6px;pointer-events:auto}
+  #rightTop{display:flex;gap:6px;pointer-events:auto;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+  .btn.adm{color:#ffb36b;border-color:rgba(255,179,107,.45)}
   .btn{background:rgba(12,22,38,.86);border:1px solid rgba(120,190,255,.3);
     border-radius:11px;color:#cfe6ff;font-size:13px;font-weight:700;padding:8px 11px;
     cursor:pointer;backdrop-filter:blur(7px);font-family:inherit}
@@ -706,12 +707,14 @@
 
   /* narrow / portrait phone: keep the HUD on one line */
   @media (max-width:480px){
-    #hud{padding:6px 7px;gap:6px}
+    #hud{padding:6px 7px;gap:5px;row-gap:5px}
     .stats{gap:4px;flex-wrap:nowrap}
     .pill{padding:5px 8px;font-size:12px;border-radius:9px;gap:4px}
     .pill b{font-size:13.5px}
     #rightTop{gap:4px}
-    .btn{padding:7px 9px;font-size:12px;border-radius:9px}
+    .btn{padding:6px 8px;font-size:11.5px;border-radius:9px}
+    .chip{padding:4px 5px}
+    #profChipName{display:none}
     #tray{gap:5px;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
     .card{width:66px;padding:6px 4px 5px}
     .card .thumb{width:36px;height:36px}
@@ -767,6 +770,7 @@
     <button class="btn" id="packBtn">PACK</button>
     <button class="btn" id="autoBtn">AUTO</button>
     <button class="btn" id="spdBtn">1x</button>
+    <button class="btn adm" id="hudAdminBtn" type="button" title="Admin / testing">ADM</button>
     <button class="btn" id="pauseBtn">II</button>
   </div>
 </div>
@@ -1348,7 +1352,8 @@ let LEADER = { endless:[], level:[], damage:[], blep:[] };
 // the source of truth when offline; every sync merges, never overwrites.
 const CLOUD = {
   status: "idle",     // idle | syncing | ok | offline
-  note: ""
+  note: "",
+  err: ""            // last sync failure reason, shown in the admin stats
 };
 
 // Cloud board runs on public MQTT brokers (same approach as plebania) because a
@@ -1524,6 +1529,7 @@ async function cloudSync(){
     await Promise.all(jobs);
     setCloudStatus("ok", jobs.length ? "live — shared with every player" : "live — nothing to post yet");
   }catch(err){
+    CLOUD.err = String((err && err.message) || err || "sync failed").slice(0, 60);
     setCloudStatus("offline", "offline — saved on this device only");
   }finally{
     cloudBusy = false;
@@ -1782,6 +1788,13 @@ function closeBoard(){
    Admin / testing tools
    ============================================================ */
 function openAdmin(){
+  // opening admin mid-match freezes the game so you can use it without dying
+  if(G.running && !G.over && !G.paused){
+    G.paused = true;
+    const pb = document.getElementById("pauseBtn");
+    if(pb) pb.classList.add("on");
+    document.getElementById("ovPause").classList.add("hide");
+  }
   syncAdminButtons();
   renderAdminStats();
   document.getElementById("ovAdmin").classList.remove("hide");
@@ -1789,6 +1802,11 @@ function openAdmin(){
 
 function closeAdmin(){
   document.getElementById("ovAdmin").classList.add("hide");
+  // if admin paused the match, hand control back via the pause menu (so you can
+  // hit RESUME) instead of silently resuming under your finger
+  if(G.running && !G.over && G.paused){
+    document.getElementById("ovPause").classList.remove("hide");
+  }
 }
 
 function syncAdminButtons(){
@@ -1822,7 +1840,8 @@ function renderAdminStats(){
     `towers ${towers.length}  enemies ${enemies.length}  damage ${Math.round(G.damage)}\n` +
     `god ${ADMIN.god}  freebuild ${ADMIN.freebuild}\n` +
     `dmg x${ADMIN.dmgMul}  rate x${ADMIN.rateMul}  range x${ADMIN.rangeMul}\n` +
-    `admin used this run: ${ADMIN.dirty ? "YES (still counts)" : "no"}`;
+    `admin used this run: ${ADMIN.dirty ? "YES (still counts)" : "no"}\n` +
+    `board sync: ${CLOUD.status}${CLOUD.err ? " (" + CLOUD.err + ")" : ""}  brokers ${liveClients().length}`;
 }
 
 // clear every live enemy without paying out gold
@@ -1870,8 +1889,10 @@ function adminHandle(key){
   switch(key){
     case "gold1":  G.gold += 1000;  break;
     case "gold2":  G.gold += 10000; break;
-    case "blep1":  addBlep(1000, {noEarn:true}); break;
-    case "blep2":  addBlep(10000, {noEarn:true}); break;
+    // admin runs count on the board now (13 Dec), so admin Blep counts toward
+    // blepEarned too — otherwise the BLEP board stays empty for admin runs
+    case "blep1":  addBlep(1000); break;
+    case "blep2":  addBlep(10000); break;
     case "unlock":
       PACK.owned = TOWER_ORDER.slice();
       if(PACK.equipped.length < MAX_ARMY) PACK.equipped = TOWER_ORDER.slice(0, MAX_ARMY);
@@ -4258,6 +4279,8 @@ function wireUI(){
 
   // ---- admin / testing
   document.getElementById("adminBtn").addEventListener("click", ()=>{ SFX.unlock(); openAdmin(); });
+  const hadm = document.getElementById("hudAdminBtn");
+  if(hadm) hadm.addEventListener("click", ()=>{ SFX.unlock(); openAdmin(); });
   document.getElementById("adminClose").addEventListener("click", closeAdmin);
   document.querySelectorAll("#ovAdmin .abtn").forEach(b=>{
     b.addEventListener("click", ()=>{ adminHandle(b.dataset.adm); });
