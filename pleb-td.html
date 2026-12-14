@@ -817,7 +817,7 @@
     <div class="menuMid">
       <h1 class="menuTitle"><span>PTD</span></h1>
       <div class="menuSub">PLEB TOWER DEFENCE</div>
-      <p class="menuTag">Drop plebs on the pads, hold the line, survive 25 waves.</p>
+      <p class="menuTag">Drop plebs anywhere off the lane, hold the line, survive 25 waves.</p>
     </div>
     <div class="menuBottom">
       <button class="edgeTab play" id="startBtn">PLAY</button>
@@ -934,6 +934,8 @@
         <button class="abtn tog" data-adm="god">GOD MODE</button>
         <button class="abtn tog" data-adm="freebuild">FREE BUILD</button>
         <button class="abtn tog" data-adm="fast">3x SPEED</button>
+        <button class="abtn tog" data-adm="fast10">10x SPEED</button>
+        <button class="abtn tog" data-adm="fast25">25x SPEED</button>
         <button class="abtn tog" data-adm="showstats">LIVE STATS</button>
       </div>
     </div>
@@ -1038,7 +1040,7 @@ const MODEL_H = 1.52;   // world height of a scale-1.0 pleb
 const MAPS = {
   outpost: {
     name:"OUTPOST",
-    blurb:"Long switchbacks. Pads on both sides of every lane.",
+    blurb:"Long switchbacks. Build anywhere off the lane.",
     theme:{ decor:"tech", bg:0x0a1220, tile:0x0e1725, path:0x233e5c, edge:0x2f7fb8,
             pad:0x14243a, ring:0x4fd8ff, core:0x63e8ff, accent:"#63e8ff" },
     segs:[
@@ -1839,6 +1841,8 @@ function syncAdminButtons(){
     if(k === "god") b.classList.toggle("on", !!ADMIN.god);
     if(k === "freebuild") b.classList.toggle("on", !!ADMIN.freebuild);
     if(k === "fast") b.classList.toggle("on", G.speed === 3);
+    if(k === "fast10") b.classList.toggle("on", G.speed === 10);
+    if(k === "fast25") b.classList.toggle("on", G.speed === 25);
     if(k === "showstats") b.classList.toggle("on", !!ADMIN.showstats);
     if(k === "dmg2") b.classList.toggle("on", ADMIN.dmgMul >= 2);
     if(k === "dmg10") b.classList.toggle("on", ADMIN.dmgMul >= 10);
@@ -1958,8 +1962,15 @@ function adminHandle(key){
       break;
     case "fast":
       G.speed = G.speed === 3 ? 1 : 3;
-      const sb = document.getElementById("spdBtn");
-      if(sb){ sb.textContent = G.speed + "x"; sb.classList.toggle("on", G.speed !== 1); }
+      syncSpeedUI();
+      break;
+    case "fast10":
+      G.speed = G.speed === 10 ? 1 : 10;
+      syncSpeedUI();
+      break;
+    case "fast25":
+      G.speed = G.speed === 25 ? 1 : 25;
+      syncSpeedUI();
       break;
     case "showstats":
       ADMIN.showstats = !ADMIN.showstats;
@@ -2300,14 +2311,15 @@ function zoomBy(factor){
    Board
    ============================================================ */
 const boardGroup = new THREE.Group();
-let pads = [];          // {c,r,mesh,ring,tower}
+let pads = [];          // {c,r,ring,tower}  (buildable tiles, no visible markers)
+let PROP_CELLS = new Set();   // tiles taken by trees / rocks / scenery
 let pathMeshes = [];
 let groundMesh = null;
 
 function buildBoard(){
   // rebuild in place — the board swaps when the player picks another map
   while(boardGroup.children.length) boardGroup.remove(boardGroup.children[0]);
-  pads = []; pathMeshes = [];
+  pads = []; pathMeshes = []; PROP_CELLS = new Set(); PAD_BY_CELL.clear();
   scene.add(boardGroup);
 
   const TH = (MAPS[MAP_KEY] && MAPS[MAP_KEY].theme) || MAPS.outpost.theme;
@@ -2389,32 +2401,8 @@ function buildBoard(){
     boardGroup.add(ch);
   }
 
-  // build pads: off-path tiles adjacent to path
-  const padGeo = new THREE.CylinderGeometry(TILE*0.34, TILE*0.37, 0.10, 20);
-  const padMat = new THREE.MeshStandardMaterial({color:TH.pad, roughness:0.4, metalness:0.55,
-    emissive:TH.pad, emissiveIntensity:0.9});
-  const ringGeo = new THREE.RingGeometry(TILE*0.30, TILE*0.37, 24);
-  const ringMat = new THREE.MeshBasicMaterial({color:TH.ring, transparent:true, opacity:0.42, side:THREE.DoubleSide});
-
-  const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
-  for(let c=0;c<COLS;c++){
-    for(let r=0;r<ROWS;r++){
-      if(PATH_KEY.has(c+","+r)) continue;
-      const nearPath = dirs.some(([dc,dr])=>PATH_KEY.has((c+dc)+","+(r+dr)));
-      if(!nearPath) continue;
-
-      const base = new THREE.Mesh(padGeo, padMat);
-      base.position.set(gx(c), 0.045, gz(r));
-      boardGroup.add(base);
-
-      const ring = new THREE.Mesh(ringGeo, ringMat.clone());
-      ring.rotation.x = -Math.PI/2;
-      ring.position.set(gx(c), 0.102, gz(r));
-      boardGroup.add(ring);
-
-      pads.push({c, r, x:gx(c), z:gz(r), base, ring, tower:null});
-    }
-  }
+  // build spots are invisible now — you can place a pleb on ANY open ground tile
+  // (not the lane, not a tree/rock). Built after scenery so prop tiles are known.
 
   // base / core at end of path
   const [ec, er] = PATH_CELLS[PATH_CELLS.length-1];
@@ -2440,7 +2428,28 @@ function buildBoard(){
   window.__coreGroup = coreG;
 
   buildScenery(TH);
+  buildBuildSpots(TH);
   rebuildWaypoints();
+}
+
+// Every off-path tile without scenery becomes a build spot. No marker mesh is
+// added to the board; the ring here is only a hidden handle the old highlight
+// code can poke at harmlessly.
+function buildBuildSpots(TH){
+  const ringGeo = new THREE.RingGeometry(TILE*0.30, TILE*0.37, 24);
+  const ringMat = new THREE.MeshBasicMaterial({color:TH.ring, transparent:true, opacity:0.0, side:THREE.DoubleSide});
+  for(let c=0;c<COLS;c++){
+    for(let r=0;r<ROWS;r++){
+      const key = c+","+r;
+      if(PATH_KEY.has(key)) continue;
+      if(PROP_CELLS.has(key)) continue;
+      const ring = new THREE.Mesh(ringGeo, ringMat.clone());
+      ring.visible = false;
+      const pad = {c, r, x:gx(c), z:gz(r), ring, tower:null};
+      pads.push(pad);
+      PAD_BY_CELL.set(key, pad);
+    }
+  }
 }
 
 /* ---- per-map scenery: what makes each battlefield feel different ---- */
@@ -2465,6 +2474,7 @@ function buildScenery(TH){
       if(rand() > 0.78) continue;
       const x = gx(c) + (rand()-0.5)*0.5;
       const z = gz(r) + (rand()-0.5)*0.5;
+      PROP_CELLS.add(c+","+r);
       const g = new THREE.Group();
       g.position.set(x, 0, z);
       g.rotation.y = rand()*Math.PI*2;
@@ -2720,6 +2730,122 @@ const fx = [];
 /* ============================================================
    Towers
    ============================================================ */
+// Every pleb gets its own bits of kit so no two towers look the same, even the
+// ones that share a base model (tesla/cannon/reaper/watch, and the personal ones).
+function addTowerFlair(t){
+  const k = t.type;
+  const g = new THREE.Group();
+  const basic = c => new THREE.MeshBasicMaterial({color:c});
+  const std = (c,o) => new THREE.MeshStandardMaterial(Object.assign({color:c, roughness:0.35, metalness:0.5}, o||{}));
+  const put = (mesh, x, y, z) => { mesh.position.set(x||0, y||0, z||0); g.add(mesh); return mesh; };
+
+  if(k === "basic"){
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.50, 0.035, 8, 26), basic(0x35d0e8));
+    ring.rotation.x = Math.PI/2; put(ring, 0, 0.06, 0);
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), basic(0x9ff4ff)), 0, 1.62, 0);
+  } else if(k === "scout"){
+    [-1,1].forEach(s=>{
+      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.42, 5), std(0x5fd66f));
+      fin.rotation.z = s * -0.55; put(fin, s*0.34, 1.05, -0.22);
+    });
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.09, 0.06), basic(0xa8ff7a)), 0, 1.30, 0.38);
+  } else if(k === "bomber"){
+    const b = put(new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), std(0x22232b)), 0, 1.78, 0);
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 6), std(0x7a5230)), 0, 1.99, 0);
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), basic(0xffb347)), 0.02, 2.08, 0);
+  } else if(k === "mage"){
+    const cr = put(new THREE.Mesh(new THREE.OctahedronGeometry(0.20, 0), std(0xff5f8f, {emissive:0xa0204a, emissiveIntensity:0.8, transparent:true, opacity:0.92})), 0, 1.95, 0);
+    cr.rotation.y = 0.6;
+    const halo = put(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.02, 6, 22), basic(0xff9ec0)), 0, 1.72, 0);
+    halo.rotation.x = Math.PI/2.4;
+  } else if(k === "guard"){
+    const sh = put(new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.78, 0.10), std(0xa07fe0)), 0, 0.95, 0.42);
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.38, 0.05), basic(0xe6d4ff)), 0, 0.98, 0.48);
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.14, 10), std(0x6e52b8)), 0, 1.42, 0);
+  } else if(k === "king"){
+    const cr = new THREE.Group();
+    cr.add(new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.30, 0.14, 12), std(0xffd451)));
+    for(let i=0;i<5;i++){
+      const a = (i/5)*Math.PI*2;
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.20, 5), std(0xffe680));
+      sp.position.set(Math.cos(a)*0.23, 0.14, Math.sin(a)*0.23);
+      cr.add(sp);
+    }
+    put(cr, 0, 1.66, 0);
+    const halo = put(new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.025, 6, 26), basic(0xffd451)), 0, 1.30, 0);
+    halo.rotation.x = Math.PI/2;
+  } else if(k === "brute"){
+    [-1,1].forEach(s=>{
+      const h = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 6), std(0xd9d0ff));
+      h.rotation.z = s * 0.75; put(h, s*0.32, 1.42, 0);
+    });
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.2), std(0x5b34c4)), 0, 1.02, 0.36);
+  } else if(k === "banner"){
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.9, 6), std(0x8a7a5a)), 0.42, 0.95, -0.1);
+    const flag = put(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.40, 0.04), basic(0x4dffe1)), 0.74, 1.62, -0.1);
+    flag.rotation.y = 0.12;
+  } else if(k === "tesla"){
+    [[-0.24,1.55,0],[0.24,1.55,0]].forEach(([x,y,z])=>{
+      put(new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), basic(0x7fd4ff)), x, y, z);
+      const t2 = put(new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.022, 6, 18), basic(0xbfefff)), x, y, z);
+      t2.rotation.x = Math.PI/2; t2.rotation.y = 0.4;
+    });
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.10, 0.5, 8), std(0x3d7d9a)), 0, 1.42, 0);
+  } else if(k === "cannon"){
+    const bar = put(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.19, 0.72, 12), std(0x2f3540)), 0, 1.0, 0.48);
+    bar.rotation.x = Math.PI/2;
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.10, 12), std(0xff6a3d)), 0, 1.0, 0.80).rotation.x = Math.PI/2;
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), std(0x1d2028)), 0, 0.75, 0.15);
+  } else if(k === "reaper"){
+    const pole = put(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.8, 6), std(0x4a3540)), 0.36, 1.0, 0.1);
+    pole.rotation.z = -0.22;
+    const blade = put(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 6, 18, Math.PI*0.9), std(0xff4d6a, {emissive:0x7a1024, emissiveIntensity:0.7})), 0.62, 1.82, 0.1);
+    blade.rotation.z = -1.2;
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.20, 10), std(0x3a1220)), 0, 1.38, 0);
+  } else if(k === "watch"){
+    const scope = put(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.62, 12), std(0xcfd8e2)), 0, 1.36, 0.44);
+    scope.rotation.x = Math.PI/2;
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.09, 12), std(0x6f8ba6)), 0, 1.36, 0.76).rotation.x = Math.PI/2;
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), basic(0xd8f4ff)), 0, 1.36, 0.83);
+  } else if(k === "nick"){
+    // NICHOLAS — gold crown, electric halo and three orbiting bolts
+    const cr = new THREE.Group();
+    cr.add(new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.32, 0.15, 12), std(0xffd451, {emissive:0x6b4c00, emissiveIntensity:0.6})));
+    for(let i=0;i<6;i++){
+      const a = (i/6)*Math.PI*2;
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 5), std(0xffe680));
+      sp.position.set(Math.cos(a)*0.24, 0.16, Math.sin(a)*0.24);
+      cr.add(sp);
+    }
+    put(cr, 0, 1.64, 0);
+    const halo = put(new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.032, 8, 30), basic(0x5fe8ff)), 0, 1.22, 0);
+    halo.rotation.x = Math.PI/2;
+    const halo2 = put(new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.024, 8, 26), basic(0xbff6ff)), 0, 1.22, 0);
+    halo2.rotation.x = Math.PI/2; halo2.rotation.y = 0.8;
+    for(let i=0;i<3;i++){
+      const a = (i/3)*Math.PI*2;
+      put(new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), basic(0x8ff0ff)), Math.cos(a)*0.62, 1.22, Math.sin(a)*0.62);
+    }
+    g.userData.spin = 1.6;
+  } else if(k === "wayne"){
+    // WAYNE — twin green rings, floating orbs and a little wrench
+    const r1 = put(new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.036, 8, 30), basic(0x8fffa8)), 0, 1.18, 0);
+    r1.rotation.x = Math.PI/2;
+    const r2 = put(new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.026, 8, 24), basic(0x57e08c)), 0, 1.42, 0);
+    r2.rotation.x = Math.PI/2; r2.rotation.z = 0.5;
+    for(let i=0;i<4;i++){
+      const a = (i/4)*Math.PI*2 + 0.4;
+      put(new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), basic(0xc8ffd6)), Math.cos(a)*0.60, 1.18, Math.sin(a)*0.60);
+    }
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.44), std(0xbfe8c8)), 0.42, 1.60, 0.08).rotation.y = 0.5;
+    put(new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.035, 6, 14), std(0xbfe8c8)), 0.42, 1.74, 0.20).rotation.y = 0.9;
+    g.userData.spin = -1.2;
+  }
+
+  t.holder.add(g);
+  t.flair = g;
+}
+
 function placeTower(pad, typeKey){
   const base = TOWERS[typeKey];
   // shallow clone so upgrading this tower never mutates the shared TOWERS table
@@ -2760,8 +2886,9 @@ function placeTower(pad, typeKey){
   const t = {
     pad, def, base, type:typeKey, holder, model, rangeRing:rr,
     cool: 0, level: 1, bob: Math.random()*Math.PI*2, recoil: 0, pulse: 0, badge: null,
-    barrelPos: new THREE.Vector3(pad.x, 1.0, pad.z)
+    barrelPos: new THREE.Vector3(pad.x, 1.0, pad.z), flair: null
   };
+  addTowerFlair(t);
   towers.push(t);
   pad.tower = t;
   pad.ring.material.opacity = 0.06;
@@ -2793,16 +2920,15 @@ function upgradeTower(t){
   t.level += 1;
   upgApply(t);
 
-  // grow the range ring to match the new radius
+  // grow the range ring and the kit to match the new radius
   if(t.rangeRing){
     const factor = t.def.range / t.base.range;
     t.rangeRing.scale.setScalar(factor);
   }
+  if(t.flair) t.flair.scale.setScalar(1 + (t.level - 1) * 0.16);
 
-  // ---- visuals: shockwave on the ground, pop of particles, model pulse
-  shockRing(t.pad.x, 0.09, t.pad.z, t.base.col, t.def.range * TILE * 0.55, 0.55);
-  burst(t.pad.x, 0.55, t.pad.z, t.base.col, 18, 2.1);
-  burst(t.pad.x, 0.35, t.pad.z, 0xffffff, 8, 1.2);
+  // ---- visuals: multi-ring shockwave, light pillar and a particle fountain
+  upgradeVfx(t);
   t.pulse = 1;                       // drives the scale pop below
   addLevelBadge(t);
 
@@ -2957,6 +3083,53 @@ function shockRing(x, y, z, color, radius, life){
   m.position.set(x, y, z);
   scene.add(m);
   fx.push({mesh:m, kind:"ring", age:0, life: life || 0.5, radius: radius || 1.4, grow: 0});
+}
+// vertical beam of light for upgrades — rises and fades
+function lightPillar(x, z, color, height, life){
+  const geo = new THREE.CylinderGeometry(0.16, 0.46, height, 20, 1, true);
+  const mat = new THREE.MeshBasicMaterial({color, transparent:true, opacity:0.5,
+    side:THREE.DoubleSide, depthWrite:false});
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, height/2, z);
+  scene.add(m);
+  fx.push({mesh:m, kind:"pillar", age:0, life: life || 0.6, baseH: height});
+}
+
+// Upgrade celebration. LV3 (max) is much bigger than LV2.
+function upgradeVfx(t){
+  const x = t.pad.x, z = t.pad.z, col = t.base.col;
+  const maxed = t.level >= UPG_MAX;
+  const R = t.def.range * TILE;
+
+  // stacked ground shockwaves
+  shockRing(x, 0.09, z, col, R * (maxed ? 1.0 : 0.72), maxed ? 0.9 : 0.68);
+  setTimeout(()=>shockRing(x, 0.10, z, 0xffffff, R * 0.55, 0.55), 90);
+  if(maxed){
+    setTimeout(()=>shockRing(x, 0.11, z, 0xffd451, R * 1.15, 1.05), 170);
+    setTimeout(()=>shockRing(x, 0.12, z, col, R * 0.85, 0.8), 300);
+  }
+
+  // column of light
+  lightPillar(x, z, col, maxed ? 4.6 : 3.1, maxed ? 0.9 : 0.68);
+  if(maxed) setTimeout(()=>lightPillar(x, z, 0xffd451, 3.4, 0.6), 140);
+
+  // particle fountain
+  burst(x, 0.45, z, col, maxed ? 38 : 22, maxed ? 3.0 : 2.2);
+  burst(x, 0.85, z, 0xffffff, maxed ? 16 : 9, 1.5);
+
+  // floating sparks that spiral upward
+  for(let i=0;i<(maxed ? 14 : 8);i++){
+    const a = (i / (maxed ? 14 : 8)) * Math.PI * 2;
+    const sp = spawnSpark(x + Math.cos(a)*0.45, 0.3, z + Math.sin(a)*0.45, col, maxed ? 1.0 : 0.75);
+  }
+}
+function spawnSpark(x, y, z, color, life){
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6),
+    new THREE.MeshBasicMaterial({color, transparent:true, opacity:1}));
+  m.position.set(x, y, z);
+  scene.add(m);
+  fx.push({mesh:m, kind:"spark", age:0, life:life||0.8, rise:2.4});
+  return m;
 }
 function floatText(pos, text, color){
   const c = document.createElement("canvas");
@@ -3191,10 +3364,11 @@ function update(dt){
       t.recoil = Math.max(0, t.recoil - dt * 6);
       t.model.position.y -= t.recoil * 0.09;
     }
+    if(t.flair && t.flair.userData.spin) t.flair.rotation.y += dt * t.flair.userData.spin;
     // upgrade pop: quick overshoot then settle back to normal size
     if(t.pulse > 0){
       t.pulse = Math.max(0, t.pulse - dt * 2.6);
-      const k = 1 + t.pulse * 0.35 * Math.sin(t.pulse * Math.PI);
+      const k = 1 + t.pulse * 0.55 * Math.sin(t.pulse * Math.PI);
       t.model.scale.setScalar(0.86 * k);
     }
 
@@ -3278,6 +3452,25 @@ function update(dt){
       if(f.age >= f.life){
         scene.remove(f.mesh); f.mesh.geometry.dispose();
         f.mesh.material.dispose(); fx.splice(i,1);
+      }
+    } else if(f.kind === "pillar"){
+      const u = f.age / f.life;
+      f.mesh.scale.set(1 + u * 0.5, 1, 1 + u * 0.5);
+      f.mesh.rotation.y += dt * 3.0;
+      f.mesh.material.opacity = Math.max(0, 0.55 * (1 - u));
+      if(f.age >= f.life){
+        scene.remove(f.mesh); f.mesh.geometry.dispose();
+        f.mesh.material.dispose(); fx.splice(i,1);
+      }
+    } else if(f.kind === "spark"){
+      const u = f.age / f.life;
+      f.mesh.position.y += dt * (f.rise || 2.4);
+      f.mesh.material.opacity = Math.max(0, 1 - u);
+      const k = 1 - u * 0.5;
+      f.mesh.scale.setScalar(Math.max(0.05, k));
+      if(f.age >= f.life){
+        scene.remove(f.mesh); f.mesh.geometry.dispose(); f.mesh.material.dispose();
+        fx.splice(i,1);
       }
     }
   }
@@ -3492,6 +3685,9 @@ const SFX = (()=>{
    ============================================================ */
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
+const GROUND_PLANE = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
+const PAD_BY_CELL = new Map();
+let lastBlockReason = "";
 let lastDownT = 0, lastDownXY = null, moved = false;
 let lastTapAt = 0, lastTapXY = {x:0, y:0};
 
@@ -3532,26 +3728,34 @@ function camPointerUp(){
 }
 
 function pickPad(clientX, clientY){
+  lastBlockReason = "";
   pointer.x = (clientX / window.innerWidth) * 2 - 1;
   pointer.y = -(clientY / window.innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
 
-  // test pad bases + towers
-  const targets = [];
-  pads.forEach(p=>{
-    targets.push(p.base);
-    if(p.tower){ p.tower.holder.traverse(o=>{ if(o.isMesh) targets.push(o); }); }
-  });
-  const hits = raycaster.intersectObjects(targets, false);
-  if(!hits.length) return null;
-
-  let obj = hits[0].object;
-  // find owning pad
-  for(const p of pads){
-    if(p.base === obj) return p;
-    if(p.tower && (obj === p.tower.holder || isDescendant(obj, p.tower.holder))) return p;
+  // tapping an existing tower selects it
+  const towerMeshes = [];
+  towers.forEach(t=> t.holder.traverse(o=>{ if(o.isMesh) towerMeshes.push(o); }));
+  if(towerMeshes.length){
+    const th = raycaster.intersectObjects(towerMeshes, false);
+    if(th.length){
+      const obj = th[0].object;
+      for(const t of towers){
+        if(obj === t.holder || isDescendant(obj, t.holder)) return t.pad;
+      }
+    }
   }
-  return null;
+
+  // otherwise work out which ground tile the finger is over
+  const hitPt = new THREE.Vector3();
+  if(!raycaster.ray.intersectPlane(GROUND_PLANE, hitPt)) return null;
+  const c = Math.round(hitPt.x / TILE + (COLS-1)/2);
+  const r = Math.round(hitPt.z / TILE + (ROWS-1)/2);
+  if(c < 0 || c >= COLS || r < 0 || r >= ROWS) return null;
+  const key = c+","+r;
+  if(PATH_KEY.has(key)){ lastBlockReason = "path"; return null; }
+  if(PROP_CELLS.has(key)){ lastBlockReason = "prop"; return null; }
+  return PAD_BY_CELL.get(key) || null;
 }
 
 function isDescendant(o, root){
@@ -3735,7 +3939,8 @@ function handleTap(x, y){
   if(!pad){
     clearPreview();
     selectTower(null);
-    if(G.selectedType){ /* keep tray selection, just drop the staged pad */ }
+    if(G.selectedType && lastBlockReason === "path") showTip("Can't build on the path.", 1400);
+    else if(G.selectedType && lastBlockReason === "prop") showTip("Can't build in the trees.", 1400);
     return;
   }
 
@@ -3752,7 +3957,7 @@ function handleTap(x, y){
   // ---- empty pad ----
   if(!G.selectedType){
     clearPreview();
-    showTip("Pick a pleb below, then tap a pad.", 1600);
+    showTip("Pick a pleb below, then tap open ground.", 1600);
     pad.ring.material.opacity = 0.85;
     setTimeout(()=>{ if(!pad.tower) pad.ring.material.opacity = 0.42; }, 400);
     return;
@@ -3961,6 +4166,11 @@ function loadDiff(){
   }catch(e){}
 }
 function diffDef(){ return DIFFS.find(d=>d.key===DIFF) || DIFFS[2]; }
+function syncSpeedUI(){
+  const sb = document.getElementById("spdBtn");
+  if(sb){ sb.textContent = G.speed + "x"; sb.classList.toggle("on", G.speed !== 1); }
+}
+
 function setDiff(k){
   if(!DIFFS.some(d=>d.key===k)) return;
   DIFF = k;
@@ -4402,8 +4612,7 @@ function wireUI(){
   const spdBtn = document.getElementById("spdBtn");
   spdBtn.addEventListener("click", ()=>{
     G.speed = G.speed === 1 ? 2 : (G.speed === 2 ? 3 : 1);
-    spdBtn.textContent = G.speed + "x";
-    spdBtn.classList.toggle("on", G.speed !== 1);
+    syncSpeedUI();
   });
 
   const autoBtn = document.getElementById("autoBtn");
