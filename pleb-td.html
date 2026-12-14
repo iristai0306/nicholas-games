@@ -4604,8 +4604,11 @@ function wireUI(){
   });
   document.getElementById("retryBtn").addEventListener("click", ()=>{ SFX.unlock(); startGame(); });
   document.getElementById("endlessBtn").addEventListener("click", ()=>{
-    G.endless = true; G.over = false; G.running = true; G.mode = "endless";
-    document.getElementById("ovOver").classList.add("hide");
+    // KEEP PLAYING starts a fresh ENDLESS match — go through startGame() so
+    // gold, lives, wave and score all reset like any other match start
+    SFX.unlock();
+    G.mode = "endless";
+    startGame();
     showTip("Endless mode. How far can you go?", 2200);
   });
 
