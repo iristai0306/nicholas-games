@@ -1242,30 +1242,40 @@ const PACK = {
 };
 
 function loadPack(){
-  try{
-    const raw = localStorage.getItem(PACK_KEY);
-    if(raw){
+  let raw = null;
+  try{ raw = localStorage.getItem(PACK_KEY); }catch(e){}
+  if(raw){
+    try{
       const j = JSON.parse(raw);
       if(typeof j.blep === "number") PACK.blep = j.blep;
       if(Array.isArray(j.owned)) PACK.owned = j.owned.filter(k=>TOWERS[k]);
       if(Array.isArray(j.equipped)) PACK.equipped = j.equipped.filter(k=>TOWERS[k]);
-    }
-  }catch(e){}
-  // always at least the starter set
+      // One-time seed of the personal plebs for packs saved before they existed.
+      // After the flag is set, the player's equip choices are respected exactly
+      // (including unequipping NICHOLAS/WAYNE or emptying the pack).
+      if(!j.personalV2){
+        PERSONAL_PLEBS.forEach(k=>{
+          if(!PACK.equipped.includes(k) && PACK.equipped.length < MAX_ARMY) PACK.equipped.push(k);
+        });
+        savePack();
+      }
+    }catch(e){}
+  } else {
+    // fresh player: starter set + personal plebs
+    PACK.equipped = ["basic","scout","guard"].concat(PERSONAL_PLEBS);
+    savePack();
+  }
+  // these are always owned
   ["basic","scout","guard"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
-  // personal plebs are always owned and get a slot in the pack if there is room
   PERSONAL_PLEBS.forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PACK.equipped = PACK.equipped.filter(k=>PACK.owned.includes(k)).slice(0, MAX_ARMY);
-  PERSONAL_PLEBS.forEach(k=>{
-    if(!PACK.equipped.includes(k) && PACK.equipped.length < MAX_ARMY) PACK.equipped.push(k);
-  });
-  if(!PACK.equipped.length) PACK.equipped = PACK.owned.slice(0, MAX_ARMY);
+  PACK.equipped = [...new Set(PACK.equipped)];
 }
 
 function savePack(){
   try{
     localStorage.setItem(PACK_KEY, JSON.stringify({
-      blep: PACK.blep, owned: PACK.owned, equipped: PACK.equipped
+      blep: PACK.blep, owned: PACK.owned, equipped: PACK.equipped, personalV2: true
     }));
   }catch(e){}
 }
@@ -2846,6 +2856,59 @@ function addTowerFlair(t){
   t.flair = g;
 }
 
+// Upgrade look ON THE UNIT ITSELF: LV2 gives the body a glow + ring, LV3 adds
+// gold spikes and a second ring, and the unit physically grows a little.
+// Materials are cloned per tower so the glow never leaks between towers.
+function applyUnitTier(t){
+  const lv = t.level, col = t.base.col;
+  if(!t._matCloned){
+    t.model.traverse(o=>{
+      if(!o.isMesh || !o.material) return;
+      if(o.material === OUTLINE_MAT || o.material === OUTLINE_MAT_THIN) return;
+      o.material = Array.isArray(o.material) ? o.material.map(m=>m.clone()) : o.material.clone();
+    });
+    t._matCloned = true;
+  }
+  t.model.traverse(o=>{
+    if(!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    mats.forEach(m=>{
+      if(!m.emissive) return;
+      if(lv <= 1){ m.emissiveIntensity = 0; return; }
+      m.emissive.setHex(lv >= 3 ? 0xffd451 : col);
+      m.emissiveIntensity = lv >= 3 ? 0.75 : 0.40;
+    });
+  });
+
+  if(t.tierFx){ t.holder.remove(t.tierFx); t.tierFx = null; }
+  if(lv >= 2){
+    const g = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({color: lv >= 3 ? 0xffd451 : col});
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.032, 8, 30), ringMat);
+    ring.rotation.x = Math.PI/2; ring.position.y = 0.06; g.add(ring);
+    if(lv >= 3){
+      for(let i=0;i<8;i++){
+        const a = i/8*Math.PI*2;
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.28, 5),
+          new THREE.MeshBasicMaterial({color:0xffd451}));
+        sp.position.set(Math.cos(a)*0.5, 0.20, Math.sin(a)*0.5);
+        g.add(sp);
+      }
+      const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.40, 0.024, 8, 26),
+        new THREE.MeshBasicMaterial({color:0xffffff}));
+      r2.rotation.x = Math.PI/2; r2.position.y = 0.55; g.add(r2);
+      g.userData.spin = 1.4;
+    } else {
+      g.userData.spin = 0.7;
+    }
+    t.holder.add(g);
+    t.tierFx = g;
+  }
+
+  t.baseScale = 0.86 * (1 + (lv - 1) * 0.10);
+  t.model.scale.setScalar(t.baseScale);
+}
+
 function placeTower(pad, typeKey){
   const base = TOWERS[typeKey];
   // shallow clone so upgrading this tower never mutates the shared TOWERS table
@@ -2886,9 +2949,11 @@ function placeTower(pad, typeKey){
   const t = {
     pad, def, base, type:typeKey, holder, model, rangeRing:rr,
     cool: 0, level: 1, bob: Math.random()*Math.PI*2, recoil: 0, pulse: 0, badge: null,
-    barrelPos: new THREE.Vector3(pad.x, 1.0, pad.z), flair: null
+    barrelPos: new THREE.Vector3(pad.x, 1.0, pad.z), flair: null, tierFx: null,
+    baseScale: 0.86, _matCloned: false
   };
   addTowerFlair(t);
+  applyUnitTier(t);
   towers.push(t);
   pad.tower = t;
   pad.ring.material.opacity = 0.06;
@@ -2926,6 +2991,7 @@ function upgradeTower(t){
     t.rangeRing.scale.setScalar(factor);
   }
   if(t.flair) t.flair.scale.setScalar(1 + (t.level - 1) * 0.16);
+  applyUnitTier(t);                // glow, tier rings/spikes + bigger unit
 
   // ---- visuals: multi-ring shockwave, light pillar and a particle fountain
   upgradeVfx(t);
@@ -3384,11 +3450,12 @@ function update(dt){
       t.model.position.y -= t.recoil * 0.09;
     }
     if(t.flair && t.flair.userData.spin) t.flair.rotation.y += dt * t.flair.userData.spin;
+    if(t.tierFx && t.tierFx.userData.spin) t.tierFx.rotation.y += dt * t.tierFx.userData.spin;
     // upgrade pop: quick overshoot then settle back to normal size
     if(t.pulse > 0){
       t.pulse = Math.max(0, t.pulse - dt * 2.6);
       const k = 1 + t.pulse * 0.55 * Math.sin(t.pulse * Math.PI);
-      t.model.scale.setScalar(0.86 * k);
+      t.model.scale.setScalar((t.baseScale || 0.86) * k);
     }
 
     t.cool -= dt;
