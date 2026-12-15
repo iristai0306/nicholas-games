@@ -3213,11 +3213,17 @@ function waveComposition(n){
   const endless = !!G.endless || G.mode === "endless";
   const dif = diffDef();
   const list = [];
+  // Difficulty penalties (hp/speed/count) ease in over the first few waves.
+  // Before this, HARD applied its full 1.6x hp on wave 1 when you can only
+  // afford ~3 basic towers — the opening wave was a wall on AVERAGE and up.
+  // Friendly bonuses (EASY/NOOB < 1) stay at full strength from wave 1.
+  const ramp = Math.min(1, 0.20 + 0.15 * Math.max(0, n - 1));
+  const ease = v => (v > 1 ? 1 + (v - 1) * ramp : v);
   // endless ramps far softer: fewer bodies, gentler hp/speed curve. Classic is untuned.
   const baseCount = endless
     ? Math.min(5 + Math.floor(n * 1.05), 24)
     : Math.min(6 + Math.floor(n * 1.6), 34);
-  const count = Math.max(1, Math.round(baseCount * dif.count));
+  const count = Math.max(1, Math.round(baseCount * ease(dif.count)));
 
   for(let i=0;i<count;i++){
     let t = "grunt";
@@ -3231,10 +3237,10 @@ function waveComposition(n){
   }
   const hpMul  = (endless
     ? 1 + (n-1) * 0.30
-    : 1 + (n-1) * 0.55) * dif.hp;
+    : 1 + (n-1) * 0.55) * ease(dif.hp);
   const spdMul = (endless
     ? 1 + Math.min((n-1) * 0.016, 0.32)
-    : 1 + Math.min((n-1) * 0.028, 0.55)) * dif.spd;
+    : 1 + Math.min((n-1) * 0.028, 0.55)) * ease(dif.spd);
   // endless pays more per wave so you can keep building as it climbs;
   // harder difficulties pay a bit more per kill so the ramp stays affordable
   const goldMul = (endless ? 1 + Math.min((n-1) * 0.05, 1.4) : 1) * (0.8 + dif.hp * 0.2);
@@ -4150,12 +4156,12 @@ function setMode(m){
 const DIFFS = [
   { key:"noob",      name:"NOOB",      hp:0.50, spd:0.85, count:0.75, lives:30, gold:400 },
   { key:"easy",      name:"EASY",      hp:0.75, spd:0.92, count:0.90, lives:25, gold:320 },
-  { key:"medium",    name:"MEDIUM",    hp:1.00, spd:1.00, count:1.00, lives:20, gold:220 },
-  { key:"average",   name:"AVERAGE",   hp:1.25, spd:1.05, count:1.10, lives:18, gold:200 },
-  { key:"hard",      name:"HARD",      hp:1.60, spd:1.12, count:1.20, lives:15, gold:170 },
-  { key:"veryhard",  name:"VERY HARD", hp:2.00, spd:1.20, count:1.30, lives:12, gold:150 },
-  { key:"pro",       name:"PRO",       hp:2.60, spd:1.30, count:1.45, lives:9,  gold:130 },
-  { key:"impossible",name:"IMPOSSIBLE",hp:3.40, spd:1.42, count:1.60, lives:5,  gold:110 }
+  { key:"medium",    name:"MEDIUM",    hp:1.00, spd:1.00, count:1.00, lives:20, gold:260 },
+  { key:"average",   name:"AVERAGE",   hp:1.25, spd:1.05, count:1.10, lives:18, gold:280 },
+  { key:"hard",      name:"HARD",      hp:1.60, spd:1.12, count:1.20, lives:15, gold:300 },
+  { key:"veryhard",  name:"VERY HARD", hp:2.00, spd:1.20, count:1.30, lives:12, gold:330 },
+  { key:"pro",       name:"PRO",       hp:2.60, spd:1.30, count:1.45, lives:9,  gold:370 },
+  { key:"impossible",name:"IMPOSSIBLE",hp:3.40, spd:1.42, count:1.60, lives:5,  gold:420 }
 ];
 const DIFF_KEY_STORE = "plebtd_diff";
 let DIFF = "medium";
