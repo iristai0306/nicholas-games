@@ -1257,12 +1257,13 @@ const TOWERS = {
   cannon: { key:"cannon", cat:"damage",     model:"pleb_bomber", name:"CANNON", em:"&#128293;", cost:240, dmg:34,  rate:0.40, range:3.1, proj:"bomb",  col:0xff6a3d, tint:0xff6a3d, aoe:2.0, desc:"Slow to reload, huge splash. Melts big clumps." },
   reaper: { key:"reaper", cat:"assassin",   model:"pleb_brute",  name:"REAPER", em:"&#9760;", cost:260, dmg:60,  rate:0.50, range:1.9, proj:"melee", col:0xff4d6a, tint:0x6a1030, desc:"Enormous point-blank hits. Deletes tanks at a bend." },
   watch:  { key:"watch",  cat:"sniper",     model:"pleb_scout",  name:"WATCH",  em:"&#128373;", cost:225, dmg:22,  rate:1.20, range:6.2, proj:"beam",  col:0xd8f4ff, tint:0xd8f4ff, desc:"Hitscan sniper with huge reach. Picks off runners." },
+  farm:   { key:"farm",   cat:"economy",    model:"farm",        name:"FARM",   em:"&#128176;", cost:150, dmg:0,   rate:0,    range:1.6, proj:"none",  col:0xffd451, isFarm:true, income:40, desc:"No attack. Pays gold every wave you clear. Upgrade for more." },
   // personal plebs — one for Nicholas, one for Wayne. Always owned, can't be bought.
   nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:90,  dmg:30,  rate:1.70, range:4.6, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, personal:true, desc:"Nicholas's own pleb. Fast, far and hits like a truck." },
   wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:90,  dmg:24,  rate:1.55, range:4.3, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.5, slowT:1.6, personal:true, desc:"Wayne's pleb. Slows everything it touches." }
 };
 const PERSONAL_PLEBS = ["nick","wayne"];
-const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","nick","wayne"];
+const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","farm","nick","wayne"];
 
 // Role categories. Every pleb belongs to exactly one; the pack/mart groups on these.
 const CATS = {
@@ -1270,9 +1271,10 @@ const CATS = {
   assassin:   { name:"ASSASSIN",   em:"&#128481;", col:"#c08cff", desc:"Brutal burst damage right on the path." },
   damage:     { name:"DAMAGE",     em:"&#128165;", col:"#ff9a35", desc:"Reliable firepower. Your backbone." },
   defensive:  { name:"DEFENSIVE",  em:"&#128737;", col:"#57e08c", desc:"Holds the line up close." },
-  controller: { name:"CONTROLLER", em:"&#10052;", col:"#ff5f8f", desc:"Slows and buffs. Shapes the whole fight." }
+  controller: { name:"CONTROLLER", em:"&#10052;", col:"#ff5f8f", desc:"Slows and buffs. Shapes the whole fight." },
+  economy:    { name:"ECONOMY",    em:"&#128176;", col:"#ffd451", desc:"No attack — makes gold every wave so you can build more." }
 };
-const CAT_ORDER = ["sniper","assassin","damage","defensive","controller"];
+const CAT_ORDER = ["sniper","assassin","damage","defensive","controller","economy"];
 function catOf(k){ return CATS[(TOWERS[k] && TOWERS[k].cat) || "damage"]; }
 
 // ---- PLEB PACK / PLEB MART -----------------------------------
@@ -1283,7 +1285,7 @@ const PLEB_UNLOCK = {
   basic:0, scout:0, guard:0,
   bomber:120, mage:150, banner:180, brute:220, king:300,
   tesla:200, cannon:280, reaper:320, watch:260,
-  nick:0, wayne:0
+  farm:0, nick:0, wayne:0
 };
 const PACK_KEY = "plebtd_pack_v1";
 
@@ -1301,12 +1303,44 @@ const PATHS = {
   rapid: { key:"rapid", name:"RAPID", col:0x5fd0ff, dmg:1.00, rate:1.28, rng:1.00, desc:"Much faster firing" },
   reach: { key:"reach", name:"REACH", col:0xa8ff7a, dmg:1.12, rate:1.02, rng:1.30, desc:"Longer range + some damage" }
 };
+// Farm path table: same three buttons as combat towers, but they scale income.
+const FARM_PATHS = {
+  power: { key:"power", name:"BANK",   col:0xffd451, inc:1.55, desc:"Huge income every wave" },
+  rapid: { key:"rapid", name:"MARKET", col:0xff9a35, inc:1.28, killGold:0.08, desc:"Income + 8% kill gold per level" },
+  reach: { key:"reach", name:"CROPS",  col:0x8fe6ff, inc:1.18, grow:1.06, desc:"Income + 6% every wave, stacks" }
+};
+function pathTableFor(t){
+  return (t && t.base && t.base.isFarm) ? FARM_PATHS : PATHS;
+}
+function farmPayout(t){
+  const b = t.base;
+  let inc = b.income * Math.pow(UPG_DMG, t.level - 1);
+  const tbl = FARM_PATHS;
+  if(t.path && tbl[t.path]){
+    const over = Math.max(0, t.level - 3);
+    inc *= Math.pow(tbl[t.path].inc, over);
+    if(tbl[t.path].grow) inc *= Math.pow(tbl[t.path].grow, Math.max(0, G.wave - 1));
+  }
+  return Math.max(0, Math.floor(inc));
+}
+function marketKillBonus(){
+  let b = 0;
+  for(const t of towers){
+    if(t.base && t.base.isFarm && t.path === "rapid") b += (FARM_PATHS.rapid.killGold || 0) * Math.max(0, t.level - 3);
+  }
+  return b;
+}
 function upgCost(base, level){
   // each level past the first costs 1.5x the previous one
   return Math.floor(base.cost * 0.75 * Math.pow(1.5, level - 1));
 }
 function upgApply(t){
   const lv = t.level, b = t.base;
+  if(b.isFarm){
+    t.def.income = b.income * Math.pow(UPG_DMG, lv - 1);
+    t.def.dmg = 0; t.def.rate = 0; t.def.range = b.range;
+    return;
+  }
   let dmg  = b.dmg   * Math.pow(UPG_DMG,  lv - 1);
   let rate = b.rate  * Math.pow(UPG_RATE, lv - 1);
   let rng  = b.range * Math.pow(UPG_RNG,  lv - 1);
@@ -1347,11 +1381,11 @@ function loadPack(){
     }catch(e){}
   } else {
     // fresh player: starter set + personal plebs
-    PACK.equipped = ["basic","scout","guard"].concat(PERSONAL_PLEBS);
+    PACK.equipped = ["basic","scout","guard","farm"].concat(PERSONAL_PLEBS);
     savePack();
   }
   // these are always owned
-  ["basic","scout","guard"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
+  ["basic","scout","guard","farm"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PERSONAL_PLEBS.forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PACK.equipped = PACK.equipped.filter(k=>PACK.owned.includes(k)).slice(0, MAX_ARMY);
   PACK.equipped = [...new Set(PACK.equipped)];
@@ -2022,8 +2056,8 @@ function adminHandle(key){
       savePack();
       break;
     case "wipepack":
-      PACK.owned = ["basic","scout","guard"].concat(PERSONAL_PLEBS);
-      PACK.equipped = ["basic","scout","guard"].concat(PERSONAL_PLEBS);
+      PACK.owned = ["basic","scout","guard","farm"].concat(PERSONAL_PLEBS);
+      PACK.equipped = ["basic","scout","guard","farm"].concat(PERSONAL_PLEBS);
       PACK.blep = 0;
       savePack();
       break;
@@ -2219,11 +2253,35 @@ function spawnModel(name, tint){
         }
       });
     }
+  } else if(name === "farm"){
+    obj = makeFarmModel();
   } else {
     obj = makeFallbackPleb(tint !== undefined ? tint : 0x35d0e8);
   }
   addOutline(obj, tint !== undefined ? 0.075 : 0.045);
   return obj;
+}
+
+// Fallback farm: a little gold barn with a coin on top. Used when there's no
+// farm.glb to load (the farm is a pure code model, no blender file needed).
+function makeFarmModel(){
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({color:0x7a4a22, roughness:0.8});
+  const roof = new THREE.MeshStandardMaterial({color:0x3b2a1a, roughness:0.7});
+  const gold = new THREE.MeshStandardMaterial({color:0xffd451, roughness:0.3, metalness:0.6,
+    emissive:0x6b4c00, emissiveIntensity:0.35});
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.75, 1.0), wood);
+  base.position.y = 0.42; g.add(base);
+  const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 1.16), roof);
+  r1.position.set(-0.36, 0.95, 0); r1.rotation.z = 0.6; g.add(r1);
+  const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 1.16), roof);
+  r2.position.set(0.36, 0.95, 0); r2.rotation.z = -0.6; g.add(r2);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.06), roof);
+  door.position.set(0, 0.30, 0.53); g.add(door);
+  const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 0.07, 16), gold);
+  coin.rotation.x = Math.PI/2; coin.position.set(0, 1.42, 0); g.add(coin);
+  g.userData.coin = coin;
+  return g;
 }
 
 /* ============================================================
@@ -2946,7 +3004,7 @@ function addTowerFlair(t){
 // Materials are cloned per tower so the glow never leaks between towers.
 function applyUnitTier(t){
   const lv = t.level;
-  const col = (t.path && PATHS[t.path]) ? PATHS[t.path].col : t.base.col;
+  const col = (t.path && pathTableFor(t)[t.path]) ? pathTableFor(t)[t.path].col : t.base.col;
   if(!t._matCloned){
     t.model.traverse(o=>{
       if(!o.isMesh || !o.material) return;
@@ -3217,8 +3275,11 @@ function damageEnemy(e, dmg){
 function killEnemy(e){
   if(e.dead) return;
   e.dead = true;
-  G.gold += e.gold;
-  G.score += e.gold * 10;
+  let kg = e.gold;
+  const mkb = marketKillBonus();
+  if(mkb > 0) kg = Math.round(kg * (1 + mkb));
+  G.gold += kg;
+  G.score += kg * 10;
   bumpProf("kills", 1);
   if(e.type === "boss") bumpProf("bosses", 1);
   floatText(e.holder.position, "+" + e.gold, "#ffd451");
@@ -3471,6 +3532,22 @@ function updateWave(dt){
     const bonus = 30 + G.wave * 8 + (G.wave > 20 ? (G.wave - 20) * 35 : 0);
     G.gold += bonus;
     G.score += bonus * 5;
+    // farms pay out at the end of every cleared wave
+    let farmGold = 0;
+    for(const t of towers){
+      if(t.base && t.base.isFarm){
+        const pay = farmPayout(t);
+        if(pay > 0){
+          farmGold += pay;
+          floatText(new THREE.Vector3(t.pad.x, 0.9, t.pad.z), "+" + pay + "g", "#ffd451");
+          burst(t.pad.x, 0.6, t.pad.z, 0xffd451, 8, 1.4);
+        }
+      }
+    }
+    if(farmGold > 0){
+      G.gold += farmGold;
+      G.score += farmGold * 2;
+    }
     // Blep: permanent currency, scales with the wave you just cleared
     const blepGain = 12 + G.wave * 5;
     addBlep(blepGain);
@@ -3568,6 +3645,14 @@ function update(dt){
       t.pulse = Math.max(0, t.pulse - dt * 2.6);
       const k = 1 + t.pulse * 0.55 * Math.sin(t.pulse * Math.PI);
       t.model.scale.setScalar((t.baseScale || 0.86) * k);
+    }
+
+    // farms never fire — they just sit there making money
+    if(t.base && t.base.isFarm){
+      if(t.model.userData && t.model.userData.coin){
+        t.model.userData.coin.rotation.z += dt * 1.6;
+      }
+      continue;
     }
 
     t.cool -= dt;
@@ -4088,11 +4173,19 @@ function showPreview(pad, type){
   document.getElementById("spName").textContent = def.name;
   setSpCat(def);
   document.getElementById("spCost").textContent = def.cost + "g";
-  document.getElementById("spDmg").textContent = Math.round(def.dmg * 10) / 10;
-  document.getElementById("spRate").textContent = def.rate.toFixed(2) + "/s";
-  document.getElementById("spDps").textContent = Math.round(def.dmg * def.rate);
-  document.getElementById("spRng").textContent = Math.round(def.range * 10) / 10;
-  document.getElementById("spEff").textContent = effectText(def);
+  if(def.isFarm){
+    document.getElementById("spDmg").textContent = "+" + def.income + "g";
+    document.getElementById("spRate").textContent = "per wave";
+    document.getElementById("spDps").textContent = "+" + def.income + "g";
+    document.getElementById("spRng").textContent = "-";
+    document.getElementById("spEff").textContent = "Gold income";
+  } else {
+    document.getElementById("spDmg").textContent = Math.round(def.dmg * 10) / 10;
+    document.getElementById("spRate").textContent = def.rate.toFixed(2) + "/s";
+    document.getElementById("spDps").textContent = Math.round(def.dmg * def.rate);
+    document.getElementById("spRng").textContent = Math.round(def.range * 10) / 10;
+    document.getElementById("spEff").textContent = effectText(def);
+  }
   document.getElementById("spNote").textContent = def.desc;
   document.getElementById("sellBtn").style.display = "none";
   document.getElementById("upgBtn").style.display = "none";
@@ -4208,11 +4301,19 @@ function selectTower(t){
     document.getElementById("spName").textContent = t.def.name;
     setSpCat(t.def);
     document.getElementById("spCost").textContent = t.def.cost + "g";
-    document.getElementById("spDmg").textContent = Math.round(t.def.dmg * 10) / 10;
-    document.getElementById("spRate").textContent = t.def.rate.toFixed(2) + "/s";
-    document.getElementById("spDps").textContent = Math.round(t.def.dmg * t.def.rate);
-    document.getElementById("spRng").textContent = Math.round(t.def.range * 10) / 10;
-    document.getElementById("spEff").textContent = effectText(t.def);
+    if(t.base && t.base.isFarm){
+      document.getElementById("spDmg").textContent = "+" + t.def.income + "g";
+      document.getElementById("spRate").textContent = "per wave";
+      document.getElementById("spDps").textContent = "+" + farmPayout(t) + "g";
+      document.getElementById("spRng").textContent = "-";
+      document.getElementById("spEff").textContent = "Gold income";
+    } else {
+      document.getElementById("spDmg").textContent = Math.round(t.def.dmg * 10) / 10;
+      document.getElementById("spRate").textContent = t.def.rate.toFixed(2) + "/s";
+      document.getElementById("spDps").textContent = Math.round(t.def.dmg * t.def.rate);
+      document.getElementById("spRng").textContent = Math.round(t.def.range * 10) / 10;
+      document.getElementById("spEff").textContent = effectText(t.def);
+    }
     document.getElementById("spNote").textContent = t.def.desc;
     document.getElementById("spHint").className = "hint";
     document.getElementById("spHint").textContent = "";
@@ -4245,7 +4346,8 @@ function refreshUpgradeBtn(t){
     return;
   }
   const cost = upgCost(t.base, t.level);
-  const pn = (t.path && PATHS[t.path]) ? " · " + PATHS[t.path].name : "";
+  const ptbl = pathTableFor(t);
+  const pn = (t.path && ptbl[t.path]) ? " · " + ptbl[t.path].name : "";
   b.textContent = "UPGRADE -> LV" + (t.level + 1) + pn + "  " + cost + "g";
   if(G.gold < cost) b.className = "poor";
 }
@@ -4253,22 +4355,24 @@ function refreshUpgradeBtn(t){
 function refreshPathButtons(t){
   if(!t) return;
   const cost = upgCost(t.base, t.level);
+  const tbl = pathTableFor(t);
   ["power","rapid","reach"].forEach(k=>{
     const el = document.getElementById("path" + k.charAt(0).toUpperCase() + k.slice(1));
     if(!el) return;
-    const p = PATHS[k];
+    const p = tbl[k];
     el.innerHTML = `<b>${p.name}</b> — ${cost}g<span>${p.desc}</span>`;
     el.classList.toggle("poor", G.gold < cost);
   });
 }
 
 function choosePath(t, key){
-  if(!t || t.path || t.level !== 3 || !PATHS[key]) return false;
+  const tbl = t ? pathTableFor(t) : PATHS;
+  if(!t || t.path || t.level !== 3 || !tbl[key]) return false;
   const cost = upgCost(t.base, t.level);
   if(!ADMIN.freebuild && G.gold < cost){ showTip("Need " + cost + "g", 1500); return false; }
   t.path = key;
   const ok = upgradeTower(t);
-  if(ok) showTip(t.base.name + " → " + PATHS[key].name + " path", 1700);
+  if(ok) showTip(t.base.name + " → " + tbl[key].name + " path", 1700);
   return ok;
 }
 
@@ -4456,7 +4560,7 @@ function buildTray(){
       <div class="nm">${d.name}</div>
       <div class="cat" style="color:${catOf(k).col}">${catOf(k).name}</div>
       <div class="cost">${d.cost}g</div>
-      <div class="dps">${Math.round(d.dmg*d.rate)} dps</div>`;
+      <div class="dps">${d.isFarm ? "+" + d.income + "g/wave" : Math.round(d.dmg*d.rate) + " dps"}</div>`;
     el.addEventListener("click", ()=>{
       SFX.unlock();
       if(G.gold < d.cost){ showTip("Need " + d.cost + " gold. Kill some plebs first.", 1600); }
@@ -4604,6 +4708,26 @@ function openPlebDetail(k){
   catEl.style.color = cat.col;
   document.getElementById("plDesc").textContent = d.desc || "";
 
+  if(d.isFarm){
+    const stats = [
+      statLine("Cost", d.cost + "g"),
+      statLine("Income", "+" + d.income + "g/wave"),
+      statLine("Attack", "None"),
+      statLine("Pays out", "on wave clear"),
+      statLine("Radius", "-"),
+      statLine("Type", "Economy")
+    ];
+    document.getElementById("plStats").innerHTML = stats.join("");
+    const lvls = Array.from({length: UPG_MAX}, (_,i)=>i+1);
+    const upg = lvls.map(lv=>{
+      const inc = Math.round(d.income * Math.pow(UPG_DMG, lv-1));
+      return `<div class="plUpgCard ${lv>=3?'lv3':''}">
+        <b>LV${lv}</b>
+        +${inc}g/wave
+      </div>`;
+    }).join("");
+    document.getElementById("plUpg").innerHTML = upg;
+  } else {
   const dps = d.dmg * d.rate;
   const stats = [
     statLine("Cost", d.cost + "g"),
@@ -4627,6 +4751,7 @@ function openPlebDetail(k){
     </div>`;
   }).join("");
   document.getElementById("plUpg").innerHTML = upg;
+  }
 
   let st;
   if(!isOwned(k)) st = "LOCKED — unlock in the MART";
