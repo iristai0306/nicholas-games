@@ -570,6 +570,30 @@
     display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.55)}
   .pCard .price{color:#8fe6ff}
   .pCard .price.no{color:#ff7f8f}
+  .pCard .infoBtn{position:absolute;top:-6px;left:-6px;width:20px;height:20px;border-radius:50%;
+    border:1px solid rgba(120,190,255,.55);background:rgba(14,26,44,.96);color:#9fd4ff;
+    font-family:inherit;font-size:11px;font-weight:900;line-height:1;cursor:pointer;padding:0;
+    display:flex;align-items:center;justify-content:center;z-index:2}
+  .pCard .infoBtn:active{transform:scale(.92)}
+  /* ---- pleb detail sheet ---- */
+  .panel.pleb{max-width:420px;text-align:left;padding:16px 16px 14px}
+  .plHead{display:flex;align-items:center;gap:12px;margin-bottom:4px}
+  .plHead img{width:66px;height:66px;object-fit:contain;filter:drop-shadow(0 4px 9px rgba(0,0,0,.55))}
+  .plHead .plName{font-size:20px;font-weight:900;letter-spacing:1px;color:#e6f3ff;line-height:1.1}
+  .plHead .plCat{font-size:10.5px;font-weight:900;letter-spacing:1.3px;margin-top:3px}
+  .plDesc{font-size:12px;color:#9dbbd8;line-height:1.5;margin:6px 0 10px}
+  .plStats{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+  .plStat{background:rgba(14,26,44,.8);border:1px solid rgba(120,190,255,.18);border-radius:10px;
+    padding:6px 9px;display:flex;justify-content:space-between;align-items:baseline;font-size:11px;color:#8fb3d4}
+  .plStat b{color:#e6f3ff;font-weight:900;font-size:12.5px}
+  .plUpgHead{font-size:10px;font-weight:900;letter-spacing:1.5px;color:#8dc0ea;margin:4px 0 5px}
+  .plUpg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+  .plUpgCard{border:1px solid rgba(120,190,255,.2);border-radius:10px;padding:7px 6px;
+    background:rgba(14,26,44,.7);font-size:10px;color:#8fb3d4;text-align:center;line-height:1.5}
+  .plUpgCard b{display:block;font-size:11.5px;font-weight:900;color:#dbeaff;letter-spacing:.6px;margin-bottom:2px}
+  .plUpgCard.lv3{border-color:rgba(255,212,81,.45)}
+  .plUpgCard.lv3 b{color:#ffd451}
+  .plStatus{font-size:11px;font-weight:900;letter-spacing:.6px;text-align:center;margin-bottom:8px;color:#8fe6ff}
   .shopFoot{margin-top:10px;font-size:11px;color:#7f9dbb;text-align:center;line-height:1.45}
   .catTabs{display:flex;gap:5px;margin:0 0 8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
   .catTabs::-webkit-scrollbar{display:none}
@@ -747,6 +771,15 @@
     .pCard .pn{font-size:10px}
     .pCard .ps{font-size:9px;margin-top:2px}
     .pCard .badge{width:16px;height:16px;font-size:9px;top:-5px;right:-5px}
+    .pCard .infoBtn{width:17px;height:17px;font-size:9.5px;top:-5px;left:-5px}
+    .panel.pleb{padding:12px 12px 10px}
+    .plHead img{width:48px;height:48px}
+    .plHead .plName{font-size:17px}
+    .plDesc{font-size:11px;margin:5px 0 8px}
+    .plStat{padding:4px 7px;font-size:10px}
+    .plStat b{font-size:11.5px}
+    .plUpgCard{padding:5px 4px;font-size:9px}
+    .plUpgCard b{font-size:10px}
     .shopFoot{font-size:9.5px;margin-top:6px;line-height:1.35}
     .panel.shop .big{margin-top:8px;padding:9px;font-size:13px;border-radius:11px}
   }
@@ -970,6 +1003,24 @@
     <div class="shopGrid" id="shopGrid"></div>
     <div class="shopFoot" id="shopFoot"></div>
     <button class="big alt" id="shopClose">CLOSE</button>
+  </div>
+</div>
+
+<div class="ov hide" id="ovPleb">
+  <div class="panel pleb">
+    <div class="plHead">
+      <img id="plImg" src="" alt="">
+      <div>
+        <div class="plName" id="plName">PLEB</div>
+        <div class="plCat" id="plCat">DAMAGE</div>
+      </div>
+    </div>
+    <div class="plDesc" id="plDesc"></div>
+    <div class="plStats" id="plStats"></div>
+    <div class="plUpgHead">UPGRADES IN BATTLE</div>
+    <div class="plUpg" id="plUpg"></div>
+    <div class="plStatus" id="plStatus"></div>
+    <button class="big alt" id="plClose" type="button">CLOSE</button>
   </div>
 </div>
 
@@ -4344,6 +4395,7 @@ function openShop(tab){
 function closeShop(){
   document.getElementById("ovShop").classList.add("hide");
   document.getElementById("ovProfile").classList.add("hide");
+  closePlebDetail();
   buildTray();
   if(G.selectedType && !isEquipped(G.selectedType)) setSelectedType(null);
   savePack();
@@ -4431,10 +4483,66 @@ function buildShopCard(grid, k, mart){
     el.innerHTML = `<img src="${MODEL_BASE}thumb_${d.model}.png" alt="">
       <div class="pn">${d.name}</div>
       <div class="ps" style="color:${catOf(k).col}">${catOf(k).name}</div>${status}
-      ${eq ? '<div class="badge">&#10003;</div>' : ""}`;
+      ${eq ? '<div class="badge">&#10003;</div>' : ""}
+      <button class="infoBtn" type="button" title="Details" aria-label="Details">i</button>`;
 
     el.addEventListener("click", ()=>mart ? buyPleb(k) : toggleEquip(k));
+    el.querySelector(".infoBtn").addEventListener("click", ev=>{
+      ev.stopPropagation();
+      SFX.ui();
+      openPlebDetail(k);
+    });
     grid.appendChild(el);
+}
+
+// ---- pleb detail sheet -----------------------------------------
+function statLine(label, val){
+  return `<div class="plStat"><span>${label}</span><b>${val}</b></div>`;
+}
+function openPlebDetail(k){
+  const d = TOWERS[k];
+  if(!d) return;
+  const cat = catOf(k);
+  document.getElementById("plImg").src = MODEL_BASE + "thumb_" + d.model + ".png";
+  document.getElementById("plName").textContent = d.name;
+  const catEl = document.getElementById("plCat");
+  catEl.innerHTML = `${cat.em} ${cat.name}`;
+  catEl.style.color = cat.col;
+  document.getElementById("plDesc").textContent = d.desc || "";
+
+  const dps = d.dmg * d.rate;
+  const stats = [
+    statLine("Cost", d.cost + "g"),
+    statLine("Damage", Math.round(d.dmg * 10) / 10),
+    statLine("Fire rate", d.rate.toFixed(2) + "/s"),
+    statLine("DPS", Math.round(dps)),
+    statLine("Radius", d.range),
+    statLine("Effect", effectText(d))
+  ];
+  document.getElementById("plStats").innerHTML = stats.join("");
+
+  // upgrade preview: LV1 / LV2 / LV3
+  const upg = [1,2,3].map(lv=>{
+    const dm = d.dmg * Math.pow(UPG_DMG, lv-1);
+    const rt = d.rate * Math.pow(UPG_RATE, lv-1);
+    const rg = d.range * Math.pow(UPG_RNG, lv-1);
+    return `<div class="plUpgCard ${lv===3?'lv3':''}">
+      <b>LV${lv}</b>
+      ${Math.round(dm*10)/10} dmg<br>${rt.toFixed(2)}/s<br>${Math.round(dm*rt)} DPS<br>${Math.round(rg*10)/10} rad
+    </div>`;
+  }).join("");
+  document.getElementById("plUpg").innerHTML = upg;
+
+  let st;
+  if(!isOwned(k)) st = "LOCKED — unlock in the MART";
+  else if(isEquipped(k)) st = "IN YOUR PACK";
+  else st = "OWNED — tap its card to equip";
+  document.getElementById("plStatus").textContent = st;
+
+  document.getElementById("ovPleb").classList.remove("hide");
+}
+function closePlebDetail(){
+  document.getElementById("ovPleb").classList.add("hide");
 }
 
 function buyPleb(k){
@@ -4643,6 +4751,10 @@ function wireUI(){
   document.getElementById("packBtn2").addEventListener("click", ()=>{ SFX.unlock(); openShop("pack"); });
   document.getElementById("martBtn2").addEventListener("click", ()=>{ SFX.unlock(); openShop("mart"); });
   document.getElementById("shopClose").addEventListener("click", closeShop);
+  document.getElementById("plClose").addEventListener("click", closePlebDetail);
+  document.getElementById("ovPleb").addEventListener("click", e=>{
+    if(e.target && e.target.id === "ovPleb") closePlebDetail();
+  });
 
   // ---- profile
   document.getElementById("profChip").addEventListener("click", ()=>{ SFX.unlock(); openProfile(); });
@@ -4750,6 +4862,9 @@ function wireUI(){
 
   // keyboard
   window.addEventListener("keydown", e=>{
+    if(e.key === "Escape" && !document.getElementById("ovPleb").classList.contains("hide")){
+      closePlebDetail(); return;
+    }
     if(e.key === "Escape" && !document.getElementById("ovShop").classList.contains("hide")){
       closeShop(); return;
     }
