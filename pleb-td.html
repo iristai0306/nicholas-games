@@ -1257,13 +1257,16 @@ const TOWERS = {
   cannon: { key:"cannon", cat:"damage",     model:"pleb_bomber", name:"CANNON", em:"&#128293;", cost:240, dmg:34,  rate:0.40, range:3.1, proj:"bomb",  col:0xff6a3d, tint:0xff6a3d, aoe:2.0, desc:"Slow to reload, huge splash. Melts big clumps." },
   reaper: { key:"reaper", cat:"assassin",   model:"pleb_brute",  name:"REAPER", em:"&#9760;", cost:260, dmg:60,  rate:0.50, range:1.9, proj:"melee", col:0xff4d6a, tint:0x6a1030, desc:"Enormous point-blank hits. Deletes tanks at a bend." },
   watch:  { key:"watch",  cat:"sniper",     model:"pleb_scout",  name:"WATCH",  em:"&#128373;", cost:225, dmg:22,  rate:1.20, range:6.2, proj:"beam",  col:0xd8f4ff, tint:0xd8f4ff, desc:"Hitscan sniper with huge reach. Picks off runners." },
-  farm:   { key:"farm",   cat:"economy",    model:"farm",        name:"FARM",   em:"&#128176;", cost:150, dmg:0,   rate:0,    range:1.6, proj:"none",  col:0xffd451, isFarm:true, income:40, desc:"No attack. Pays gold every wave you clear. Upgrade for more." },
+  farm:   { key:"farm",   cat:"economy",    model:"farm",        name:"FARM",   em:"&#128176;", cost:150,  dmg:0, rate:0, range:1.6, proj:"none", col:0xffd451, isFarm:true, income:80,   desc:"No attack. Pays gold every wave you clear. Upgrade for more." },
+  mine:   { key:"mine",   cat:"economy",    model:"mine",        name:"MINE",   em:"&#9935;",  cost:350,  dmg:0, rate:0, range:1.6, proj:"none", col:0xffb347, isFarm:true, income:180,  desc:"Gold mine. No attack — hauls in gold every wave." },
+  trade:  { key:"trade",  cat:"economy",    model:"trade",       name:"TRADE",  em:"&#128181;",cost:700,  dmg:0, rate:0, range:1.6, proj:"none", col:0x7dffb0, isFarm:true, income:400,  desc:"Trading post. Big gold every wave. No attack." },
+  vault:  { key:"vault",  cat:"economy",    model:"vault",       name:"VAULT",  em:"&#127974;",cost:1400, dmg:0, rate:0, range:1.6, proj:"none", col:0x9ecbff, isFarm:true, income:900,  desc:"The bank. Enormous gold every wave. No attack." },
   // personal plebs — one for Nicholas, one for Wayne. Always owned, can't be bought.
   nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:90,  dmg:30,  rate:1.70, range:4.6, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, personal:true, desc:"Nicholas's own pleb. Fast, far and hits like a truck." },
   wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:90,  dmg:24,  rate:1.55, range:4.3, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.5, slowT:1.6, personal:true, desc:"Wayne's pleb. Slows everything it touches." }
 };
 const PERSONAL_PLEBS = ["nick","wayne"];
-const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","farm","nick","wayne"];
+const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","farm","mine","trade","vault","nick","wayne"];
 
 // Role categories. Every pleb belongs to exactly one; the pack/mart groups on these.
 const CATS = {
@@ -1280,12 +1283,13 @@ function catOf(k){ return CATS[(TOWERS[k] && TOWERS[k].cat) || "damage"]; }
 // ---- PLEB PACK / PLEB MART -----------------------------------
 // Blep is the persistent currency: earn it by clearing waves, spend it in the
 // MART to unlock plebs forever. The PACK is what you take into battle.
-const MAX_ARMY = 6;
+const MAX_ARMY = 9;
 const PLEB_UNLOCK = {
   basic:0, scout:0, guard:0,
   bomber:120, mage:150, banner:180, brute:220, king:300,
   tesla:200, cannon:280, reaper:320, watch:260,
-  farm:0, nick:0, wayne:0
+  farm:0, mine:0, trade:0, vault:0,
+  nick:0, wayne:0
 };
 const PACK_KEY = "plebtd_pack_v1";
 
@@ -1381,11 +1385,11 @@ function loadPack(){
     }catch(e){}
   } else {
     // fresh player: starter set + personal plebs
-    PACK.equipped = ["basic","scout","guard","farm"].concat(PERSONAL_PLEBS);
+    PACK.equipped = ["basic","scout","guard","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
     savePack();
   }
   // these are always owned
-  ["basic","scout","guard","farm"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
+  ["basic","scout","guard","farm","mine","trade","vault"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PERSONAL_PLEBS.forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PACK.equipped = PACK.equipped.filter(k=>PACK.owned.includes(k)).slice(0, MAX_ARMY);
   PACK.equipped = [...new Set(PACK.equipped)];
@@ -2056,8 +2060,8 @@ function adminHandle(key){
       savePack();
       break;
     case "wipepack":
-      PACK.owned = ["basic","scout","guard","farm"].concat(PERSONAL_PLEBS);
-      PACK.equipped = ["basic","scout","guard","farm"].concat(PERSONAL_PLEBS);
+      PACK.owned = ["basic","scout","guard","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
+      PACK.equipped = ["basic","scout","guard","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
       PACK.blep = 0;
       savePack();
       break;
@@ -2253,8 +2257,8 @@ function spawnModel(name, tint){
         }
       });
     }
-  } else if(name === "farm"){
-    obj = makeFarmModel();
+  } else if(name === "farm" || name === "mine" || name === "trade" || name === "vault"){
+    obj = makeFarmModel(name);
   } else {
     obj = makeFallbackPleb(tint !== undefined ? tint : 0x35d0e8);
   }
@@ -2262,24 +2266,86 @@ function spawnModel(name, tint){
   return obj;
 }
 
-// Fallback farm: a little gold barn with a coin on top. Used when there's no
-// farm.glb to load (the farm is a pure code model, no blender file needed).
-function makeFarmModel(){
+// Code-built economy models (no GLB needed). One function, four looks:
+// FARM barn, MINE rock+carts, TRADE stall, VAULT safe.
+function makeFarmModel(kind){
+  kind = kind || "farm";
   const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({color:0x7a4a22, roughness:0.8});
-  const roof = new THREE.MeshStandardMaterial({color:0x3b2a1a, roughness:0.7});
   const gold = new THREE.MeshStandardMaterial({color:0xffd451, roughness:0.3, metalness:0.6,
     emissive:0x6b4c00, emissiveIntensity:0.35});
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.75, 1.0), wood);
-  base.position.y = 0.42; g.add(base);
-  const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 1.16), roof);
-  r1.position.set(-0.36, 0.95, 0); r1.rotation.z = 0.6; g.add(r1);
-  const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 1.16), roof);
-  r2.position.set(0.36, 0.95, 0); r2.rotation.z = -0.6; g.add(r2);
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.06), roof);
-  door.position.set(0, 0.30, 0.53); g.add(door);
-  const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 0.07, 16), gold);
-  coin.rotation.x = Math.PI/2; coin.position.set(0, 1.42, 0); g.add(coin);
+  const wood = new THREE.MeshStandardMaterial({color:0x7a4a22, roughness:0.8});
+  const roof = new THREE.MeshStandardMaterial({color:0x3b2a1a, roughness:0.7});
+
+  if(kind === "farm"){
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.75, 1.0), wood);
+    base.position.y = 0.42; g.add(base);
+    const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 1.16), roof);
+    r1.position.set(-0.36, 0.95, 0); r1.rotation.z = 0.6; g.add(r1);
+    const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 1.16), roof);
+    r2.position.set(0.36, 0.95, 0); r2.rotation.z = -0.6; g.add(r2);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.06), roof);
+    door.position.set(0, 0.30, 0.53); g.add(door);
+    const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 0.07, 16), gold);
+    coin.rotation.x = Math.PI/2; coin.position.set(0, 1.42, 0); g.add(coin);
+    g.userData.coin = coin;
+    return g;
+  }
+  if(kind === "mine"){
+    const rock = new THREE.MeshStandardMaterial({color:0x6c6a70, roughness:0.95});
+    const rock2 = new THREE.MeshStandardMaterial({color:0x4b4a52, roughness:0.95});
+    const c = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 10), rock);
+    c.scale.set(1.15, 0.85, 1.0); c.position.y = 0.55; g.add(c);
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 0.9, 12), rock2);
+    hole.rotation.x = Math.PI/2; hole.position.set(0, 0.45, 0.42); g.add(hole);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.10, 0.10), wood);
+    handle.position.set(0, 1.32, 0); g.add(handle);
+    [-0.42, 0.42].forEach(x=>{
+      const h2 = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.45, 0.10), wood);
+      h2.position.set(x, 1.10, 0); g.add(h2);
+    });
+    for(let i=0;i<4;i++){
+      const nug = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), gold);
+      nug.position.set(-0.55 + i*0.36, 0.18, 0.52); g.add(nug);
+    }
+    const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 16), gold);
+    coin.rotation.x = Math.PI/2; coin.position.set(0.55, 0.95, 0); g.add(coin);
+    g.userData.coin = coin;
+    return g;
+  }
+  if(kind === "trade"){
+    const awning = new THREE.MeshStandardMaterial({color:0x2e8b57, roughness:0.6});
+    const pale = new THREE.MeshStandardMaterial({color:0xdff5e6, roughness:0.6});
+    const post = new THREE.MeshStandardMaterial({color:0x6b4a2a, roughness:0.8});
+    const counter = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.42, 0.85), post);
+    counter.position.y = 0.55; g.add(counter);
+    [[-0.56,0.30],[0.56,0.30],[-0.56,0.44],[0.56,0.44]].forEach(([x,z])=>{
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.15, 0.09), post);
+      p.position.set(x, 1.15, z-0.4); g.add(p);
+    });
+    for(let i=0;i<4;i++){
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 1.0), i%2 ? pale : awning);
+      stripe.position.set(-0.48 + i*0.32, 1.80, 0.0); g.add(stripe);
+    }
+    const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.07, 16), gold);
+    coin.rotation.x = Math.PI/2; coin.position.set(0, 1.30, 0.25); g.add(coin);
+    g.userData.coin = coin;
+    return g;
+  }
+  // vault: a steel safe with a wheel + gold trim
+  const steel = new THREE.MeshStandardMaterial({color:0x7f93ad, roughness:0.35, metalness:0.7});
+  const dk = new THREE.MeshStandardMaterial({color:0x2c3644, roughness:0.4, metalness:0.6});
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.15, 1.0), steel);
+  body.position.y = 0.66; g.add(body);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.82, 0.08), dk);
+  door.position.set(0, 0.66, 0.52); g.add(door);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 8, 18), gold);
+  wheel.position.set(0, 0.66, 0.60); g.add(wheel);
+  const spokeA = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.05, 0.05), gold);
+  spokeA.position.set(0, 0.66, 0.60); g.add(spokeA);
+  const spokeB = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.52, 0.05), gold);
+  spokeB.position.set(0, 0.66, 0.60); g.add(spokeB);
+  const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 16), gold);
+  coin.rotation.x = Math.PI/2; coin.position.set(0, 1.50, 0.1); g.add(coin);
   g.userData.coin = coin;
   return g;
 }
@@ -4174,7 +4240,7 @@ function showPreview(pad, type){
   setSpCat(def);
   document.getElementById("spCost").textContent = def.cost + "g";
   if(def.isFarm){
-    document.getElementById("spDmg").textContent = "+" + def.income + "g";
+    document.getElementById("spDmg").textContent = "+" + Math.round(def.income) + "g";
     document.getElementById("spRate").textContent = "per wave";
     document.getElementById("spDps").textContent = "+" + def.income + "g";
     document.getElementById("spRng").textContent = "-";
@@ -4302,7 +4368,7 @@ function selectTower(t){
     setSpCat(t.def);
     document.getElementById("spCost").textContent = t.def.cost + "g";
     if(t.base && t.base.isFarm){
-      document.getElementById("spDmg").textContent = "+" + t.def.income + "g";
+      document.getElementById("spDmg").textContent = "+" + Math.round(t.def.income) + "g";
       document.getElementById("spRate").textContent = "per wave";
       document.getElementById("spDps").textContent = "+" + farmPayout(t) + "g";
       document.getElementById("spRng").textContent = "-";
@@ -4560,7 +4626,7 @@ function buildTray(){
       <div class="nm">${d.name}</div>
       <div class="cat" style="color:${catOf(k).col}">${catOf(k).name}</div>
       <div class="cost">${d.cost}g</div>
-      <div class="dps">${d.isFarm ? "+" + d.income + "g/wave" : Math.round(d.dmg*d.rate) + " dps"}</div>`;
+      <div class="dps">${d.isFarm ? "+" + Math.round(d.income) + "g/wave" : Math.round(d.dmg*d.rate) + " dps"}</div>`;
     el.addEventListener("click", ()=>{
       SFX.unlock();
       if(G.gold < d.cost){ showTip("Need " + d.cost + " gold. Kill some plebs first.", 1600); }
@@ -4711,7 +4777,7 @@ function openPlebDetail(k){
   if(d.isFarm){
     const stats = [
       statLine("Cost", d.cost + "g"),
-      statLine("Income", "+" + d.income + "g/wave"),
+      statLine("Income", "+" + Math.round(d.income) + "g/wave"),
       statLine("Attack", "None"),
       statLine("Pays out", "on wave clear"),
       statLine("Radius", "-"),
