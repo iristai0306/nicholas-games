@@ -846,6 +846,7 @@
   <div class="stat"><span>Fire rate</span><b id="spRate">0.95/s</b></div>
   <div class="stat"><span>DPS</span><b id="spDps">10</b></div>
   <div class="stat"><span>Radius</span><b id="spRng">3.3</b></div>
+  <div class="stat" id="spFireRow" style="display:none"><span>Fire beam radius</span><b id="spFireRng">2.8</b></div>
   <div class="stat" id="spEffRow"><span>Effect</span><b id="spEff">-</b></div>
   <div class="note" id="spNote"></div>
   <div class="hint" id="spHint"></div>
@@ -1333,6 +1334,20 @@ const WAYNE_PATHS = {
            desc:"More damage. Fireballs + a separate burn beam" }
 };
 const WAYNE_FIRE_BEAM_RANGE = 2.8;   // tiles — fixed, never upgraded
+const WAYNE_FIRE_BEAM_RANGE_NOTE = 0; // (placeholder removed)
+
+// NICHOLAS's three paths: FLAME (Fuga fire arrow), ICE (slow/freeze), NUKE (splash).
+const NICHOLAS_PATHS = {
+  power: { key:"power", name:"FLAME", col:0xff6a2a, dmg:1.40, rate:0.88, rng:1.00,
+           desc:"Fuga fire arrow — slower, explodes and leaves a 3s burning flame" },
+  rapid: { key:"rapid", name:"ICE",   col:0x8fe6ff, dmg:1.08, rate:1.15, rng:1.02,
+           desc:"Ice shots slow heavily, with a chance to freeze solid" },
+  reach: { key:"reach", name:"NUKE",  col:0xffd451, dmg:1.30, rate:0.95, rng:1.10,
+           desc:"Nuke strikes explode in a big splash" }
+};
+const NICK_FLAME_AOE = 2.2;        // tiles — fuga explosion radius
+const NICK_FLAME_ZONE_R = 2.0;     // tiles — burning ground radius
+const NICK_FLAME_ZONE_T = 3.0;     // seconds the flame lasts
 // Farm path table: same three buttons as combat towers, but they scale income.
 const FARM_PATHS = {
   power: { key:"power", name:"BANK",   col:0xffd451, inc:1.55, desc:"Huge income every wave" },
@@ -1342,6 +1357,7 @@ const FARM_PATHS = {
 function pathTableFor(t){
   if(t && t.base && t.base.isFarm) return FARM_PATHS;
   if(t && t.base && t.base.key === "wayne") return WAYNE_PATHS;
+  if(t && t.base && t.base.key === "nick") return NICHOLAS_PATHS;
   return PATHS;
 }
 function farmPayout(t){
@@ -1393,6 +1409,16 @@ function upgApply(t){
     t.def.pathEff = wp.name;
     t.def.col = wp.col;
     t.def.fireball = (t.path === "reach");       // FIRE path: normal shots are fireballs
+  }
+  if(b.key === "nick" && t.path && NICHOLAS_PATHS[t.path]){
+    const np = NICHOLAS_PATHS[t.path];
+    t.def.nickPath = t.path;
+    t.def.pathEff = np.name;
+    t.def.col = np.col;
+    // FLAME: normal hitscan becomes a slow Fuga fire arrow with splash
+    t.def.proj = (t.path === "power") ? "fuga" : "beam";
+    t.def.aoe = (t.path === "power") ? NICK_FLAME_AOE : 0;
+    t.def.flameZone = (t.path === "power");
   }
 }
 
@@ -3268,6 +3294,14 @@ function placeTower(pad, typeKey){
   rr.rotation.x = -Math.PI/2;
   rr.position.y = 0.02;
   rr.visible = false;
+  // second ring: WAYNE FIRE path's fixed fire-beam radius (never upgrades)
+  const fr = new THREE.Mesh(
+    new THREE.RingGeometry(WAYNE_FIRE_BEAM_RANGE*TILE*0.93, WAYNE_FIRE_BEAM_RANGE*TILE, 40),
+    new THREE.MeshBasicMaterial({color:0xff7a2a, transparent:true, opacity:0.55, side:THREE.DoubleSide})
+  );
+  fr.rotation.x = -Math.PI/2;
+  fr.position.y = 0.03;
+  fr.visible = false;
   holder.add(rr);
 
   // blob shadow
@@ -3281,7 +3315,7 @@ function placeTower(pad, typeKey){
   boardGroup.add(holder);
 
   const t = {
-    pad, def, base, type:typeKey, holder, model, rangeRing:rr,
+    pad, def, base, type:typeKey, holder, model, rangeRing:rr, fireRing:fr,
     cool: 0, level: 1, bob: Math.random()*Math.PI*2, recoil: 0, pulse: 0, badge: null,
     barrelPos: new THREE.Vector3(pad.x, 1.0, pad.z), flair: null, tierFx: null,
     baseScale: 0.86, _matCloned: false, path: null
@@ -3670,6 +3704,47 @@ function damageEnemy(e, dmg){
   if(e.hp <= 0) killEnemy(e);
 }
 
+// ---- FLAME path burning ground (NICHOLAS) ----------------------
+const flameZones = [];
+function addFlameZone(x, z, radiusTiles, dps, secs){
+  const r = radiusTiles * TILE;
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(r, 36),
+    new THREE.MeshBasicMaterial({color:0xff6a2a, transparent:true, opacity:0.35, side:THREE.DoubleSide, depthWrite:false}));
+  mesh.rotation.x = -Math.PI/2;
+  mesh.position.set(x, 0.05, z);
+  const core = new THREE.Mesh(new THREE.CircleGeometry(r*0.55, 28),
+    new THREE.MeshBasicMaterial({color:0xffd451, transparent:true, opacity:0.4, side:THREE.DoubleSide, depthWrite:false}));
+  core.rotation.x = -Math.PI/2; core.position.y = 0.02; mesh.add(core);
+  scene.add(mesh);
+  flameZones.push({mesh, r, dps, t: secs, dur: secs, tick: 0});
+}
+function updateFlameZones(dt){
+  for(let i=flameZones.length-1;i>=0;i--){
+    const fz = flameZones[i];
+    fz.t -= dt;
+    const pulse = 0.7 + Math.sin(elapsed*8 + i)*0.25;
+    fz.mesh.material.opacity = 0.30 * pulse * Math.max(0.2, fz.t / fz.dur);
+    for(const e of enemies){
+      if(e.dead) continue;
+      const d = Math.hypot(e.holder.position.x - fz.mesh.position.x, e.holder.position.z - fz.mesh.position.z);
+      if(d <= fz.r){
+        damageEnemy(e, fz.dps * dt);
+        if(!e.dead) applyBurn(e, fz.dps * 0.6, 1.2);
+      }
+    }
+    fz.tick -= dt;
+    if(fz.tick <= 0){
+      fz.tick = 0.3;
+      burst(fz.mesh.position.x + (Math.random()-0.5)*fz.r, 0.3, fz.mesh.position.z + (Math.random()-0.5)*fz.r, 0xff7a2a, 2, 0.8);
+    }
+    if(fz.t <= 0){
+      scene.remove(fz.mesh);
+      fz.mesh.geometry.dispose(); fz.mesh.material.dispose();
+      flameZones.splice(i,1);
+    }
+  }
+}
+
 // ---- WAYNE path helpers ---------------------------------------
 const WAYNE_BURN_TIME = 3.0;      // seconds a burn DOT lasts
 const WAYNE_BURN_CHANCE_BEAM = 0.30;
@@ -3841,6 +3916,26 @@ function fire(t, target){
     fx.push({mesh:line, kind:"beam", age:0, life:0.16});
     damageEnemy(target, def.dmg);
     burst(target.holder.position.x, 0.8, target.holder.position.z, def.col, 8, 1.4);
+    if(def.nickPath === "rapid" && target && !target.dead){
+      // ICE: heavy slow, with a chance to freeze solid
+      target.slowT = Math.max(target.slowT || 0, 2.2);
+      target.slowMul = Math.max(target.slowMul || 0, 0.7);
+      if(Math.random() < 0.25){
+        target.slowT = 2.0; target.slowMul = 1.0;     // frozen: speed x0
+        floatText(target.holder.position, "FROZEN", "#8fe6ff");
+      }
+      burst(target.holder.position.x, 0.8, target.holder.position.z, 0x8fe6ff, 5, 1.2);
+    }
+    if(def.nickPath === "reach"){
+      // NUKE: the hit explodes, damaging everything nearby
+      burst(target.holder.position.x, 0.8, target.holder.position.z, 0xffd451, 16, 2.4);
+      shake(0.14);
+      for(const e of [...enemies]){
+        if(e.dead) continue;
+        const d = Math.hypot(e.holder.position.x - target.holder.position.x, e.holder.position.z - target.holder.position.z);
+        if(d > 0 && d <= 2.5 * TILE) damageEnemy(e, def.dmg * 0.6);
+      }
+    }
     t.recoil = 1;
     SFX.beam();
     return;
@@ -3873,6 +3968,13 @@ function fire(t, target){
       new THREE.MeshBasicMaterial({color:0x9dffc4, transparent:true, opacity:0.45}));
     mesh.add(halo);
     speed = 16;
+  } else if(def.proj === "fuga"){
+    // FLAME: Fuga fire arrow — bright arrow-shaped flame
+    const g2 = new THREE.Group();
+    g2.add(new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 8), new THREE.MeshBasicMaterial({color:0xffb347})));
+    g2.add(new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), new THREE.MeshBasicMaterial({color:0xff4d1a, transparent:true, opacity:0.55})));
+    mesh = g2;
+    speed = 15;
   } else if(def.proj === "dart"){
     mesh = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.28, 6),
       new THREE.MeshBasicMaterial({color:def.col}));
@@ -4160,6 +4262,9 @@ function update(dt){
     }
   }
 
+  // ---- burning ground (FLAME path)
+  updateFlameZones(dt);
+
   // ---- projectiles
   for(let i=projectiles.length-1;i>=0;i--){
     const p = projectiles[i];
@@ -4182,6 +4287,7 @@ function update(dt){
     }
     dir.normalize();
     p.mesh.position.addScaledVector(dir, step);
+    if(p.def.proj === "fuga") p.mesh.lookAt(aim.x, aim.y, aim.z);
     if(p.arc){
       const prog = 1 - dist / Math.max(p.totalDist, 0.01);
       p.mesh.position.y += Math.sin(prog * Math.PI) * 0.018;
@@ -4283,6 +4389,9 @@ function hitProjectile(p, tp){
         const falloff = 1 - (d / (def.aoe*TILE)) * 0.45;
         damageEnemy(e, def.dmg * falloff);
       }
+    }
+    if(def.flameZone){
+      addFlameZone(tp.x, tp.z, NICK_FLAME_ZONE_R, def.dmg * 0.30, NICK_FLAME_ZONE_T);
     }
   } else {
     damageEnemy(p.target, def.dmg);
@@ -4674,6 +4783,8 @@ function showPreview(pad, type){
     document.getElementById("spRng").textContent = Math.round(def.range * 10) / 10;
     document.getElementById("spEff").textContent = effectText(def);
   }
+  const frRowP = document.getElementById("spFireRow");
+  if(frRowP) frRowP.style.display = "none";
   document.getElementById("spNote").textContent = def.desc;
   document.getElementById("sellBtn").style.display = "none";
   document.getElementById("upgBtn").style.display = "none";
@@ -4708,6 +4819,9 @@ function setSpCat(def){
 }
 
 function effectText(def){
+  if(def.nickPath === "power") return "Fuga arrow · splash + burning flame";
+  if(def.nickPath === "rapid") return "Ice slow · freeze chance";
+  if(def.nickPath === "reach") return "Nuke blast splash";
   if(def.aoe) return "Splash " + def.aoe;
   if(def.proj === "melee") return "Point blank";
   if(def.proj === "beam") return "Hitscan";
@@ -4782,7 +4896,7 @@ function handleTap(x, y){
 
 function selectTower(t){
   G.selectedTower = t;
-  towers.forEach(x=>x.rangeRing.visible = false);
+  towers.forEach(x=>{ x.rangeRing.visible = false; if(x.fireRing) x.fireRing.visible = false; });
   const panel = document.getElementById("selPanel");
 
   if(t){
@@ -4793,6 +4907,13 @@ function selectTower(t){
     document.getElementById("spName").textContent = t.def.name;
     setSpCat(t.def);
     document.getElementById("spCost").textContent = t.def.cost + "g";
+    const frRow = document.getElementById("spFireRow");
+    const isFireBeam = (t.def.waynePath === "reach");
+    if(frRow) frRow.style.display = isFireBeam ? "" : "none";
+    if(isFireBeam && t.fireRing){
+      t.fireRing.visible = true;
+      document.getElementById("spFireRng").textContent = WAYNE_FIRE_BEAM_RANGE;
+    }
     if(t.base && t.base.isFarm){
       document.getElementById("spDmg").textContent = "+" + Math.round(t.def.income) + "g";
       document.getElementById("spRate").textContent = "per wave";
@@ -5337,6 +5458,7 @@ function startGame(){
   towers.forEach(t=>destroyBeam(t));
   towers.forEach(t=>boardGroup.remove(t.holder)); towers.length = 0;
   projectiles.forEach(p=>scene.remove(p.mesh)); projectiles.length = 0;
+  flameZones.forEach(fz=>{ scene.remove(fz.mesh); fz.mesh.geometry.dispose(); fz.mesh.material.dispose(); }); flameZones.length = 0;
   fx.forEach(f=>scene.remove(f.mesh)); fx.length = 0;
   floaters.forEach(f=>scene.remove(f.spr)); floaters.length = 0;
   pads.forEach(p=>{ p.tower = null; p.ring.material.opacity = 0.42; });
