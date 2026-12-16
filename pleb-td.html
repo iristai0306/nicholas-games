@@ -1268,7 +1268,7 @@ const TOWERS = {
   nova:   { key:"nova",   cat:"controller", model:"pleb_mage",   name:"NOVA",   em:"&#10024;", cost:320, dmg:18,  rate:1.60, range:4.4, proj:"orb",  col:0x8fe6ff, tint:0x6fc8ff, slow:0.5, slowT:1.8, desc:"Chilling novas. Strong slow + good reach." },
   venom:  { key:"venom",  cat:"assassin",   model:"pleb_brute",  name:"VENOM",  em:"&#129000;", cost:240, dmg:32,  rate:1.10, range:2.7, proj:"orb",  col:0x8cff5a, tint:0x5fd66f, slow:0.45, slowT:2.0, desc:"Toxic orbs — solid damage and a long slow." },
   titan:  { key:"titan",  cat:"defensive",  model:"pleb_guard",  name:"TITAN",  em:"&#128170;", cost:380, dmg:84,  rate:0.62, range:2.3, proj:"melee",col:0xffd451, tint:0xd8a53a, desc:"A wall. Huge point-blank hits right on the path." },
-  laser:  { key:"laser",  cat:"damage",     model:"pleb_basic",  name:"GREEN LASER", em:"&#128994;", cost:150, dmg:26, rate:1.15, range:4.0, proj:"plasma", col:0x3dff7a, tint:0x3dff7a, desc:"Fires green plasma from his hand blaster. Solid all-round starter." },
+  laser:  { key:"laser",  cat:"damage",     model:"pleb_basic",  name:"GREEN LASER", em:"&#128994;", cost:150, dmg:26, rate:1.15, range:4.0, proj:"beamc", col:0x3dff7a, tint:0x3dff7a, desc:"Streams a continuous green plasma beam from his hand blaster." },
   // personal plebs — one for Nicholas, one for Wayne. Always owned, can't be bought.
   nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:650, dmg:95,  rate:2.30, range:6.2, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, personal:true, desc:"Nicholas's own pleb. Blistering hitscan sniper — huge range, huge damage, huge price." },
   wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:600, dmg:62,  rate:1.90, range:5.5, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.62, slowT:2.4, personal:true, desc:"Wayne's pleb. Deep chilling orbs that slow everything they touch." }
@@ -1291,7 +1291,7 @@ function catOf(k){ return CATS[(TOWERS[k] && TOWERS[k].cat) || "damage"]; }
 // ---- PLEB PACK / PLEB MART -----------------------------------
 // Blep is the persistent currency: earn it by clearing waves, spend it in the
 // MART to unlock plebs forever. The PACK is what you take into battle.
-const MAX_ARMY = 13;
+const MAX_ARMY = 5;
 const PLEB_UNLOCK = {
   basic:0, scout:0, guard:0,
   bomber:120, mage:150, banner:180, brute:220, king:300,
@@ -1406,8 +1406,8 @@ function loadPack(){
       }
     }catch(e){}
   } else {
-    // fresh player: starter set + personal plebs
-    PACK.equipped = ["basic","scout","guard","pip","tack","sling","laser","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
+    // fresh player: a balanced default pack of 5
+    PACK.equipped = ["basic","sling","laser","farm","nick"].slice(0, MAX_ARMY);
     savePack();
   }
   // these are always owned
@@ -3227,9 +3227,83 @@ function placeTower(pad, typeKey){
   return true;
 }
 
+// ---- continuous beam (GREEN LASER) ---------------------------------
+// A persistent glowing beam mesh stretched from the tower to its target.
+function makeBeamMesh(col){
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1, 8, 1, true),
+    new THREE.MeshBasicMaterial({color:0xd6ffe6, transparent:true, opacity:0.95, side:THREE.DoubleSide}));
+  const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1, 8, 1, true),
+    new THREE.MeshBasicMaterial({color:col, transparent:true, opacity:0.30, side:THREE.DoubleSide}));
+  g.add(core); g.add(glow);
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+function destroyBeam(t){
+  if(t.beamGrp){
+    scene.remove(t.beamGrp);
+    t.beamGrp.traverse(o=>{
+      if(o.geometry) o.geometry.dispose();
+      if(o.material) o.material.dispose();
+    });
+    t.beamGrp = null;
+  }
+}
+// Called every frame for a beam tower: acquire target, stream damage, redraw beam.
+function updateBeamTower(t, dt){
+  const range = t.def.range * TILE * ADMIN.rangeMul;
+  let best = null, bestProg = -1;
+  for(const e of enemies){
+    if(e.dead) continue;
+    const d = Math.hypot(e.holder.position.x - t.pad.x, e.holder.position.z - t.pad.z);
+    if(d > range) continue;
+    const prog = e.wp * 1000 + (1 - Math.hypot(
+      WAYPOINTS[Math.min(e.wp, WAYPOINTS.length-1)].x - e.holder.position.x,
+      WAYPOINTS[Math.min(e.wp, WAYPOINTS.length-1)].z - e.holder.position.z));
+    if(prog > bestProg){ bestProg = prog; best = e; }
+  }
+  if(!best){
+    if(t.beamGrp) t.beamGrp.visible = false;
+    return;
+  }
+  // continuous damage: dmg * rate is the per-second stream
+  const dps = t.def.dmg * t.def.rate * ADMIN.rateMul;
+  damageEnemy(best, dps * dt);
+
+  if(!t.beamGrp) t.beamGrp = makeBeamMesh(t.def.col);
+  t.beamGrp.visible = true;
+  const from = new THREE.Vector3(t.holder.position.x, 1.05, t.holder.position.z);
+  const to = best.holder.position.clone(); to.y += 0.75;
+  const dir = to.clone().sub(from);
+  const len = Math.max(0.01, dir.length());
+  t.beamGrp.position.copy(from).add(to).multiplyScalar(0.5);
+  t.beamGrp.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.clone().normalize());
+  t.beamGrp.scale.set(1, len, 1);
+  const flick = 0.72 + Math.sin(elapsed * 34) * 0.18;
+  t.beamGrp.children[0].material.opacity = 0.95 * flick;
+  t.beamGrp.children[1].material.opacity = 0.30 * flick;
+
+  // face the target
+  const ang = Math.atan2(best.holder.position.x - t.holder.position.x, best.holder.position.z - t.holder.position.z);
+  let rel = ang;
+  while(rel > Math.PI) rel -= Math.PI*2;
+  while(rel < -Math.PI) rel += Math.PI*2;
+  t.model.rotation.y += (rel * 0.22 - t.model.rotation.y) * 0.25;
+
+  // sizzle + sparks, throttled
+  t.beamTick = (t.beamTick || 0) - dt;
+  if(t.beamTick <= 0){
+    t.beamTick = 0.26;
+    SFX.beam();
+    burst(to.x, to.y, to.z, t.def.col, 3, 0.9);
+  }
+}
+
 function sellTower(t){
   const back = Math.floor(t.def.cost * 0.6);
   G.gold += back;
+  destroyBeam(t);
   boardGroup.remove(t.holder);
   const i = towers.indexOf(t);
   if(i >= 0) towers.splice(i,1);
@@ -3757,6 +3831,12 @@ function update(dt){
       if(t.model.userData && t.model.userData.coin){
         t.model.userData.coin.rotation.z += dt * 1.6;
       }
+      continue;
+    }
+
+    // GREEN LASER: continuous beam instead of intermittent shots
+    if(t.def.proj === "beamc"){
+      updateBeamTower(t, dt);
       continue;
     }
 
@@ -4329,6 +4409,7 @@ function effectText(def){
   if(def.aoe) return "Splash " + def.aoe;
   if(def.proj === "melee") return "Point blank";
   if(def.proj === "beam") return "Hitscan";
+  if(def.proj === "beamc") return "Continuous beam";
   return "Single target";
 }
 
@@ -4814,14 +4895,17 @@ function openPlebDetail(k){
   catEl.style.color = cat.col;
   document.getElementById("plDesc").textContent = d.desc || "";
 
+  const onMap = (typeof towers !== "undefined" && towers) ? towers.filter(t=>t.type === k).length : 0;
+  const existLine = statLine("On map", String(onMap)) + statLine("In pack", isEquipped(k) ? "1" : "0");
+
   if(d.isFarm){
     const stats = [
       statLine("Cost", d.cost + "g"),
       statLine("Income", "+" + Math.round(d.income) + "g/wave"),
       statLine("Attack", "None"),
       statLine("Pays out", "on wave clear"),
-      statLine("Radius", "-"),
-      statLine("Type", "Economy")
+      statLine("Type", "Economy"),
+      existLine
     ];
     document.getElementById("plStats").innerHTML = stats.join("");
     const lvls = Array.from({length: UPG_MAX}, (_,i)=>i+1);
@@ -4841,7 +4925,8 @@ function openPlebDetail(k){
     statLine("Fire rate", d.rate.toFixed(2) + "/s"),
     statLine("DPS", Math.round(dps)),
     statLine("Radius", d.range),
-    statLine("Effect", effectText(d))
+    statLine("Effect", effectText(d)),
+    existLine
   ];
   document.getElementById("plStats").innerHTML = stats.join("");
 
@@ -4921,6 +5006,7 @@ function setSelectedType(k){
 function startGame(){
   // reset
   enemies.forEach(e=>scene.remove(e.holder)); enemies.length = 0;
+  towers.forEach(t=>destroyBeam(t));
   towers.forEach(t=>boardGroup.remove(t.holder)); towers.length = 0;
   projectiles.forEach(p=>scene.remove(p.mesh)); projectiles.length = 0;
   fx.forEach(f=>scene.remove(f.mesh)); fx.length = 0;
@@ -4973,6 +5059,7 @@ function leaveMatch(){
   clearPreview();
   selectTower(null);
   enemies.forEach(e=>scene.remove(e.holder)); enemies.length = 0;
+  towers.forEach(t=>destroyBeam(t));
   towers.forEach(t=>boardGroup.remove(t.holder)); towers.length = 0;
   G.wave = 0; G.gold = diffDef().gold; G.lives = diffDef().lives; G.score = 0;
   G.damage = 0; G.peakGold = diffDef().gold;
