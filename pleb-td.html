@@ -62,7 +62,7 @@
   /* ---------- tooltip ---------- */
   #tip{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));
     background:rgba(10,18,30,.95);border:1px solid rgba(120,190,255,.35);border-radius:11px;
-    padding:8px 13px;font-size:12.5px;color:#c9e3ff;z-index:25;opacity:0;transition:.16s;
+    padding:8px 13px;font-size:12.5px;color:#c9e3ff;z-index:70;opacity:0;transition:.16s;
     pointer-events:none;max-width:92vw;text-align:center;line-height:1.45}
   #tip.show{opacity:1}
 
@@ -579,6 +579,7 @@
   .pCard.owned{border-color:rgba(87,224,140,.42)}
   .pCard.eq{border-color:#5fc8ff;box-shadow:0 0 0 2px rgba(95,200,255,.28),0 0 16px rgba(95,200,255,.22)}
   .pCard.eq .ps{color:#8fe6ff}
+  .pCard.swapPend{border-color:#ffd451;box-shadow:0 0 0 2px rgba(255,212,81,.45),0 0 16px rgba(255,212,81,.3)}
   .pCard .badge{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;
     background:linear-gradient(180deg,#5df2a0,#16b866);color:#04130b;font-size:11px;font-weight:900;
     display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.55)}
@@ -4906,6 +4907,7 @@ function openShop(tab){
 }
 
 function closeShop(){
+  PENDING_EQUIP = null;
   document.getElementById("ovShop").classList.add("hide");
   document.getElementById("ovProfile").classList.add("hide");
   closePlebDetail();
@@ -4947,7 +4949,7 @@ function renderShop(){
       Owned plebs stay yours forever. ${PACK.owned.length}/${TOWER_ORDER.length} unlocked.`;
   } else {
     foot.innerHTML = `Equip up to <b>${MAX_ARMY}</b> plebs — those are the cards in your build tray.<br>
-      ${PACK.equipped.length}/${MAX_ARMY} equipped.`;
+      ${PACK.equipped.length}/${MAX_ARMY} equipped.${PENDING_EQUIP ? "<br><span style='color:#ffd451'>Swap: tap a card in your pack to replace it with " + TOWERS[PENDING_EQUIP].name + ".</span>" : ""}`;
   }
   document.getElementById("shopBlep").textContent = PACK.blep;
 }
@@ -4979,6 +4981,7 @@ function buildShopCard(grid, k, mart){
     if(!owned && mart) el.classList.add("locked");
     if(owned) el.classList.add("owned");
     if(eq) el.classList.add("eq");
+    if(!mart && PENDING_EQUIP === k) el.classList.add("swapPend");
 
     let status;
     if(mart){
@@ -4990,7 +4993,9 @@ function buildShopCard(grid, k, mart){
         ? '<span class="ps" style="color:#7f9dbb">LOCKED</span>'
         : eq
           ? '<span class="ps">IN PACK</span>'
-          : '<span class="ps">TAP TO EQUIP</span>';
+          : (PENDING_EQUIP === k
+              ? '<span class="ps" style="color:#ffd451">TAP ONE TO SWAP</span>'
+              : '<span class="ps">TAP TO EQUIP</span>');
     }
 
     el.innerHTML = `<img src="${MODEL_BASE}thumb_${d.model}.png" alt="">
@@ -5102,16 +5107,34 @@ function buyPleb(k){
   updateHUD();
 }
 
+// When the pack is full, tapping an owned unit to equip starts a SWAP:
+// the card glows gold and the next tap on an equipped card swaps it out.
+let PENDING_EQUIP = null;
+
 function toggleEquip(k){
   if(!isOwned(k)){ PACK.tab = "mart"; renderShop(); return; }
   if(isEquipped(k)){
+    if(PENDING_EQUIP){
+      const inK = PENDING_EQUIP;
+      PENDING_EQUIP = null;
+      PACK.equipped = PACK.equipped.filter(x=>x !== k);
+      PACK.equipped.push(inK);
+      savePack();
+      SFX.place();
+      renderShop();
+      showTip(TOWERS[inK].name + " swapped in for " + TOWERS[k].name, 1900);
+      return;
+    }
     PACK.equipped = PACK.equipped.filter(x=>x !== k);
   } else {
     if(PACK.equipped.length >= MAX_ARMY){
-      showTip(`Pack is full — ${MAX_ARMY} max. Tap one to swap out.`, 1900);
-      SFX.hurt();
+      PENDING_EQUIP = k;
+      SFX.ui();
+      renderShop();
+      showTip(TOWERS[k].name + " — pack is full. Tap a card in your pack to swap it out.", 2400);
       return;
     }
+    PENDING_EQUIP = null;
     PACK.equipped.push(k);
   }
   savePack();
