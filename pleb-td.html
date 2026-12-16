@@ -1341,7 +1341,7 @@ const NICHOLAS_PATHS = {
   power: { key:"power", name:"FLAME", col:0xff6a2a, dmg:1.40, rate:0.88, rng:1.00,
            desc:"Fuga fire arrow — slower, explodes and leaves a 3s burning flame" },
   rapid: { key:"rapid", name:"ICE",   col:0x8fe6ff, dmg:1.08, rate:1.15, rng:1.02,
-           desc:"Ice shots slow heavily, with a chance to freeze solid" },
+           desc:"Shoots icicles — heavy slow, can cause frostbite (DOT that also slows)" },
   reach: { key:"reach", name:"NUKE",  col:0xffd451, dmg:1.30, rate:0.95, rng:1.10,
            desc:"Nuke strikes explode in a big splash" }
 };
@@ -1416,7 +1416,7 @@ function upgApply(t){
     t.def.pathEff = np.name;
     t.def.col = np.col;
     // FLAME: normal hitscan becomes a slow Fuga fire arrow with splash
-    t.def.proj = (t.path === "power") ? "fuga" : "beam";
+    t.def.proj = (t.path === "power") ? "fuga" : (t.path === "rapid" ? "icicle" : "beam");
     t.def.aoe = (t.path === "power") ? NICK_FLAME_AOE : 0;
     t.def.flameZone = (t.path === "power");
   }
@@ -3682,6 +3682,7 @@ function spawnEnemy(typeKey, hpMul, spdMul, goldMul){
     gold: Math.round(def.gold * (goldMul || 1)),
     slowT: 0, slowMul: 1,
     burnT: 0, burnDps: 0,
+    frostT: 0, frostDps: 0,
     bob: Math.random()*Math.PI*2,
     dead: false
   };
@@ -3743,6 +3744,16 @@ function updateFlameZones(dt){
       flameZones.splice(i,1);
     }
   }
+}
+
+// ---- FROSTBITE (ICE path DOT that also slows) ------------------
+const NICK_FROST_CHANCE = 0.35;
+const NICK_FROST_TIME = 3.0;
+function applyFrostbite(e, dps, time){
+  if(!e || e.dead) return;
+  e.frostDps = Math.max(e.frostDps || 0, dps);
+  e.frostT = Math.max(e.frostT || 0, time || NICK_FROST_TIME);
+  floatText(e.holder.position, "FROSTBITE", "#8fe6ff");
 }
 
 // ---- WAYNE path helpers ---------------------------------------
@@ -3975,6 +3986,13 @@ function fire(t, target){
     g2.add(new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), new THREE.MeshBasicMaterial({color:0xff4d1a, transparent:true, opacity:0.55})));
     mesh = g2;
     speed = 15;
+  } else if(def.proj === "icicle"){
+    // ICE: jagged icicle shard
+    const g3 = new THREE.Group();
+    g3.add(new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.52, 5), new THREE.MeshBasicMaterial({color:0xcdf4ff})));
+    g3.add(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.30, 5), new THREE.MeshBasicMaterial({color:0x8fe6ff, transparent:true, opacity:0.6})));
+    mesh = g3;
+    speed = 17;
   } else if(def.proj === "dart"){
     mesh = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.28, 6),
       new THREE.MeshBasicMaterial({color:def.col}));
@@ -4146,6 +4164,21 @@ function update(dt){
 
     let mul = 1;
     if(e.slowT > 0){ e.slowT -= dt; mul = 1 - e.slowMul; }
+    // frostbite (ICE path DOT that also slows)
+    if(e.frostT > 0){
+      e.frostT -= dt;
+      damageEnemy(e, e.frostDps * dt);
+      if(e.dead) continue;
+      // also slows while frosted
+      e.slowT = Math.max(e.slowT || 0, 0.3);
+      e.slowMul = Math.max(e.slowMul || 0, 0.55);
+      mul = Math.min(mul, 0.45);
+      e.frostFxT = (e.frostFxT || 0) - dt;
+      if(e.frostFxT <= 0){
+        e.frostFxT = 0.4;
+        burst(e.holder.position.x, 0.9, e.holder.position.z, 0x8fe6ff, 2, 0.7);
+      }
+    }
     // burn (FIRE path DOT)
     if(e.burnT > 0){
       e.burnT -= dt;
@@ -4287,7 +4320,7 @@ function update(dt){
     }
     dir.normalize();
     p.mesh.position.addScaledVector(dir, step);
-    if(p.def.proj === "fuga") p.mesh.lookAt(aim.x, aim.y, aim.z);
+    if(p.def.proj === "fuga" || p.def.proj === "icicle") p.mesh.lookAt(aim.x, aim.y, aim.z);
     if(p.arc){
       const prog = 1 - dist / Math.max(p.totalDist, 0.01);
       p.mesh.position.y += Math.sin(prog * Math.PI) * 0.018;
@@ -4399,6 +4432,19 @@ function hitProjectile(p, tp){
     if(def.slow){
       p.target.slowT = def.slowT;
       p.target.slowMul = def.slow;
+    }
+    if(def.nickPath === "rapid" && p.target && !p.target.dead){
+      // ICE: icicle hit — heavy slow, freeze chance, frostbite chance
+      p.target.slowT = Math.max(p.target.slowT || 0, 2.2);
+      p.target.slowMul = Math.max(p.target.slowMul || 0, 0.7);
+      burst(tp.x, 0.8, tp.z, 0x8fe6ff, 6, 1.2);
+      if(Math.random() < 0.25){
+        p.target.slowT = 2.0; p.target.slowMul = 1.0;   // frozen: speed x0
+        floatText(p.target.holder.position, "FROZEN", "#8fe6ff");
+      }
+      if(Math.random() < NICK_FROST_CHANCE){
+        applyFrostbite(p.target, def.dmg * 0.35, NICK_FROST_TIME);
+      }
     }
     const wp = p.tower && p.tower.def ? p.tower.def.waynePath : null;
     if(wp === "power"){
@@ -4820,7 +4866,7 @@ function setSpCat(def){
 
 function effectText(def){
   if(def.nickPath === "power") return "Fuga arrow · splash + burning flame";
-  if(def.nickPath === "rapid") return "Ice slow · freeze chance";
+  if(def.nickPath === "rapid") return "Icicles · slow + frostbite DOT";
   if(def.nickPath === "reach") return "Nuke blast splash";
   if(def.aoe) return "Splash " + def.aoe;
   if(def.proj === "melee") return "Point blank";
