@@ -1270,8 +1270,8 @@ const TOWERS = {
   titan:  { key:"titan",  cat:"defensive",  model:"pleb_guard",  name:"TITAN",  em:"&#128170;", cost:380, dmg:840,  rate:0.62, range:2.3, proj:"melee",col:0xffd451, tint:0xd8a53a, desc:"A wall. Huge point-blank hits right on the path." },
   laser:  { key:"laser",  cat:"damage",     model:"pleb_basic",  name:"GREEN LASER", em:"&#128994;", cost:150, dmg:260, rate:1.15, range:4.0, proj:"beamc", col:0x3dff7a, tint:0x3dff7a, hero:true, desc:"Streams a continuous green plasma beam from his hand blaster. Rare — unlock in the MART." },
   // personal plebs — one for Nicholas, one for Wayne. Always owned, can't be bought.
-  nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:350, dmg:950,  rate:2.30, range:6.2, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, hero:true, desc:"Nicholas's own pleb. Blistering hitscan sniper — huge range, huge damage, huge price." },
-  wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:300, dmg:620,  rate:1.90, range:5.5, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.62, slowT:2.4, hero:true, desc:"Wayne's pleb. Deep chilling orbs that slow everything they touch." }
+  nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:450, dmg:950,  rate:2.30, range:6.2, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, hero:true, desc:"Nicholas's own pleb. Blistering hitscan sniper — huge range, huge damage, huge price." },
+  wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:400, dmg:620,  rate:1.90, range:5.5, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.62, slowT:2.4, hero:true, desc:"Wayne's pleb. Deep chilling orbs that slow everything they touch." }
 };
 const PERSONAL_PLEBS = ["nick","wayne"];
 const TOWER_ORDER = ["basic","pip","tack","sling","laser","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","nova","venom","titan","farm","mine","trade","vault","nick","wayne"];
@@ -3089,7 +3089,6 @@ function addTowerFlair(t){
     put(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.035, 8, 18), basic(0x9dffc4)), 0.56, 1.02, 0.79).rotation.x = Math.PI/2;
     const core = put(new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), basic(0xd6ffe8)), 0.56, 1.02, 0.84);
     g.userData.muzzle = core;
-    g.userData.spin = 0.8;
   } else if(k === "wayne"){
     // WAYNE — twin green rings, floating orbs and a little wrench
     const r1 = put(new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.036, 8, 30), basic(0x8fffa8)), 0, 1.18, 0);
@@ -3383,7 +3382,8 @@ function updateBeamTower(t, dt){
     targets = cands.slice(0, nBeams).map(c=>c.e);
     if(!targets.length) targets = [best];
   }
-  const per = (t.def.dmg * t.def.rate * ADMIN.rateMul) / nBeams;
+  // beams STACK: every beam deals the tower's full dmg*rate stream
+  const per = (t.def.dmg * t.def.rate * ADMIN.rateMul);
   if(!t.beamGrps) t.beamGrps = [];
   while(t.beamGrps.length < nBeams){
     t.beamGrps.push(makeBeamMesh(t.def.col));
