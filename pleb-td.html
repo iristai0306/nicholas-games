@@ -1261,12 +1261,19 @@ const TOWERS = {
   mine:   { key:"mine",   cat:"economy",    model:"mine",        name:"MINE",   em:"&#9935;",  cost:350,  dmg:0, rate:0, range:1.6, proj:"none", col:0xffb347, isFarm:true, income:180,  desc:"Gold mine. No attack — hauls in gold every wave." },
   trade:  { key:"trade",  cat:"economy",    model:"trade",       name:"TRADE",  em:"&#128181;",cost:700,  dmg:0, rate:0, range:1.6, proj:"none", col:0x7dffb0, isFarm:true, income:400,  desc:"Trading post. Big gold every wave. No attack." },
   vault:  { key:"vault",  cat:"economy",    model:"vault",       name:"VAULT",  em:"&#127974;",cost:1400, dmg:0, rate:0, range:1.6, proj:"none", col:0x9ecbff, isFarm:true, income:900,  desc:"The bank. Enormous gold every wave. No attack." },
+  // starter plebs — cheap ones to get you going, plus a few strong ones
+  pip:    { key:"pip",    cat:"damage",     model:"pleb_basic",  name:"PIP",    em:"&#128099;", cost:25,  dmg:6,   rate:1.60, range:2.9, proj:"bolt", col:0xff9edb, tint:0xff9edb, desc:"Tiny, cheap and cheerful. Spam them early." },
+  tack:   { key:"tack",   cat:"damage",     model:"pleb_scout",  name:"TACK",   em:"&#128204;", cost:45,  dmg:4,   rate:3.00, range:2.5, proj:"dart", col:0xffe06b, tint:0xffe06b, desc:"Fast little darts. Great on a short bend." },
+  sling:  { key:"sling",  cat:"damage",     model:"pleb_basic",  name:"SLING",  em:"&#127993;", cost:70,  dmg:17,  rate:0.80, range:3.9, proj:"bolt", col:0x9ecbff, tint:0x9ecbff, desc:"Cheap mid-range hitter. Solid early backbone." },
+  nova:   { key:"nova",   cat:"controller", model:"pleb_mage",   name:"NOVA",   em:"&#10024;", cost:320, dmg:18,  rate:1.60, range:4.4, proj:"orb",  col:0x8fe6ff, tint:0x6fc8ff, slow:0.5, slowT:1.8, desc:"Chilling novas. Strong slow + good reach." },
+  venom:  { key:"venom",  cat:"assassin",   model:"pleb_brute",  name:"VENOM",  em:"&#129000;", cost:240, dmg:32,  rate:1.10, range:2.7, proj:"orb",  col:0x8cff5a, tint:0x5fd66f, slow:0.45, slowT:2.0, desc:"Toxic orbs — solid damage and a long slow." },
+  titan:  { key:"titan",  cat:"defensive",  model:"pleb_guard",  name:"TITAN",  em:"&#128170;", cost:380, dmg:84,  rate:0.62, range:2.3, proj:"melee",col:0xffd451, tint:0xd8a53a, desc:"A wall. Huge point-blank hits right on the path." },
   // personal plebs — one for Nicholas, one for Wayne. Always owned, can't be bought.
   nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:650, dmg:95,  rate:2.30, range:6.2, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, personal:true, desc:"Nicholas's own pleb. Blistering hitscan sniper — huge range, huge damage, huge price." },
   wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:600, dmg:62,  rate:1.90, range:5.5, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.62, slowT:2.4, personal:true, desc:"Wayne's pleb. Deep chilling orbs that slow everything they touch." }
 };
 const PERSONAL_PLEBS = ["nick","wayne"];
-const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","farm","mine","trade","vault","nick","wayne"];
+const TOWER_ORDER = ["basic","pip","tack","sling","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","nova","venom","titan","farm","mine","trade","vault","nick","wayne"];
 
 // Role categories. Every pleb belongs to exactly one; the pack/mart groups on these.
 const CATS = {
@@ -1283,12 +1290,13 @@ function catOf(k){ return CATS[(TOWERS[k] && TOWERS[k].cat) || "damage"]; }
 // ---- PLEB PACK / PLEB MART -----------------------------------
 // Blep is the persistent currency: earn it by clearing waves, spend it in the
 // MART to unlock plebs forever. The PACK is what you take into battle.
-const MAX_ARMY = 9;
+const MAX_ARMY = 15;
 const PLEB_UNLOCK = {
   basic:0, scout:0, guard:0,
   bomber:120, mage:150, banner:180, brute:220, king:300,
   tesla:200, cannon:280, reaper:320, watch:260,
   farm:0, mine:0, trade:0, vault:0,
+  pip:0, tack:0, sling:0, nova:0, venom:0, titan:0,
   nick:0, wayne:0
 };
 const PACK_KEY = "plebtd_pack_v1";
@@ -1388,11 +1396,11 @@ function loadPack(){
     }catch(e){}
   } else {
     // fresh player: starter set + personal plebs
-    PACK.equipped = ["basic","scout","guard","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
+    PACK.equipped = ["basic","scout","guard","pip","tack","sling","nova","venom","titan","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
     savePack();
   }
   // these are always owned
-  ["basic","scout","guard","farm","mine","trade","vault"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
+  ["basic","scout","guard","pip","tack","sling","nova","venom","titan","farm","mine","trade","vault"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PERSONAL_PLEBS.forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PACK.equipped = PACK.equipped.filter(k=>PACK.owned.includes(k)).slice(0, MAX_ARMY);
   PACK.equipped = [...new Set(PACK.equipped)];
@@ -2063,8 +2071,8 @@ function adminHandle(key){
       savePack();
       break;
     case "wipepack":
-      PACK.owned = ["basic","scout","guard","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
-      PACK.equipped = ["basic","scout","guard","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
+      PACK.owned = ["basic","scout","guard","pip","tack","sling","nova","venom","titan","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
+      PACK.equipped = ["basic","scout","guard","pip","tack","sling","nova","venom","titan","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
       PACK.blep = 0;
       savePack();
       break;
