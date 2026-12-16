@@ -1268,12 +1268,13 @@ const TOWERS = {
   nova:   { key:"nova",   cat:"controller", model:"pleb_mage",   name:"NOVA",   em:"&#10024;", cost:320, dmg:18,  rate:1.60, range:4.4, proj:"orb",  col:0x8fe6ff, tint:0x6fc8ff, slow:0.5, slowT:1.8, desc:"Chilling novas. Strong slow + good reach." },
   venom:  { key:"venom",  cat:"assassin",   model:"pleb_brute",  name:"VENOM",  em:"&#129000;", cost:240, dmg:32,  rate:1.10, range:2.7, proj:"orb",  col:0x8cff5a, tint:0x5fd66f, slow:0.45, slowT:2.0, desc:"Toxic orbs — solid damage and a long slow." },
   titan:  { key:"titan",  cat:"defensive",  model:"pleb_guard",  name:"TITAN",  em:"&#128170;", cost:380, dmg:84,  rate:0.62, range:2.3, proj:"melee",col:0xffd451, tint:0xd8a53a, desc:"A wall. Huge point-blank hits right on the path." },
+  laser:  { key:"laser",  cat:"damage",     model:"pleb_basic",  name:"GREEN LASER", em:"&#128994;", cost:150, dmg:26, rate:1.15, range:4.0, proj:"plasma", col:0x3dff7a, tint:0x3dff7a, desc:"Fires green plasma from his hand blaster. Solid all-round starter." },
   // personal plebs — one for Nicholas, one for Wayne. Always owned, can't be bought.
   nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:650, dmg:95,  rate:2.30, range:6.2, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, personal:true, desc:"Nicholas's own pleb. Blistering hitscan sniper — huge range, huge damage, huge price." },
   wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:600, dmg:62,  rate:1.90, range:5.5, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.62, slowT:2.4, personal:true, desc:"Wayne's pleb. Deep chilling orbs that slow everything they touch." }
 };
 const PERSONAL_PLEBS = ["nick","wayne"];
-const TOWER_ORDER = ["basic","pip","tack","sling","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","nova","venom","titan","farm","mine","trade","vault","nick","wayne"];
+const TOWER_ORDER = ["basic","pip","tack","sling","laser","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","nova","venom","titan","farm","mine","trade","vault","nick","wayne"];
 
 // Role categories. Every pleb belongs to exactly one; the pack/mart groups on these.
 const CATS = {
@@ -1290,13 +1291,14 @@ function catOf(k){ return CATS[(TOWERS[k] && TOWERS[k].cat) || "damage"]; }
 // ---- PLEB PACK / PLEB MART -----------------------------------
 // Blep is the persistent currency: earn it by clearing waves, spend it in the
 // MART to unlock plebs forever. The PACK is what you take into battle.
-const MAX_ARMY = 15;
+const MAX_ARMY = 13;
 const PLEB_UNLOCK = {
   basic:0, scout:0, guard:0,
   bomber:120, mage:150, banner:180, brute:220, king:300,
   tesla:200, cannon:280, reaper:320, watch:260,
   farm:0, mine:0, trade:0, vault:0,
-  pip:0, tack:0, sling:0, nova:0, venom:0, titan:0,
+  pip:0, tack:0, sling:0, laser:0,
+  nova:190, venom:170, titan:210,
   nick:0, wayne:0
 };
 const PACK_KEY = "plebtd_pack_v1";
@@ -1393,14 +1395,23 @@ function loadPack(){
         });
         savePack();
       }
+      // NOVA / VENOM / TITAN were handed out free as starters; they are now
+      // real MART unlocks, so strip them from saves that got them for free.
+      if(!j.startersV3){
+        ["nova","venom","titan"].forEach(k=>{
+          PACK.owned = PACK.owned.filter(x=>x !== k);
+          PACK.equipped = PACK.equipped.filter(x=>x !== k);
+        });
+        savePack();
+      }
     }catch(e){}
   } else {
     // fresh player: starter set + personal plebs
-    PACK.equipped = ["basic","scout","guard","pip","tack","sling","nova","venom","titan","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
+    PACK.equipped = ["basic","scout","guard","pip","tack","sling","laser","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
     savePack();
   }
   // these are always owned
-  ["basic","scout","guard","pip","tack","sling","nova","venom","titan","farm","mine","trade","vault"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
+  ["basic","scout","guard","pip","tack","sling","laser","farm","mine","trade","vault"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PERSONAL_PLEBS.forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PACK.equipped = PACK.equipped.filter(k=>PACK.owned.includes(k)).slice(0, MAX_ARMY);
   PACK.equipped = [...new Set(PACK.equipped)];
@@ -1409,7 +1420,7 @@ function loadPack(){
 function savePack(){
   try{
     localStorage.setItem(PACK_KEY, JSON.stringify({
-      blep: PACK.blep, owned: PACK.owned, equipped: PACK.equipped, personalV2: true
+      blep: PACK.blep, owned: PACK.owned, equipped: PACK.equipped, personalV2: true, startersV3: true
     }));
   }catch(e){}
 }
@@ -2071,8 +2082,8 @@ function adminHandle(key){
       savePack();
       break;
     case "wipepack":
-      PACK.owned = ["basic","scout","guard","pip","tack","sling","nova","venom","titan","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
-      PACK.equipped = ["basic","scout","guard","pip","tack","sling","nova","venom","titan","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
+      PACK.owned = ["basic","scout","guard","pip","tack","sling","laser","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
+      PACK.equipped = ["basic","scout","guard","pip","tack","sling","laser","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
       PACK.blep = 0;
       savePack();
       break;
@@ -3057,6 +3068,15 @@ function addTowerFlair(t){
       put(new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), basic(0x8ff0ff)), Math.cos(a)*0.62, 1.22, Math.sin(a)*0.62);
     }
     g.userData.spin = 1.6;
+  } else if(k === "laser"){
+    // GREEN LASER — one arm is a glowing green blaster, with a muzzle ring
+    const arm = put(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.62), std(0x2e3a33)), 0.46, 1.02, 0.30);
+    arm.rotation.y = -0.25;
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.30, 12), std(0x3dff7a, {emissive:0x1f9b46, emissiveIntensity:0.9})), 0.56, 1.02, 0.62).rotation.x = Math.PI/2;
+    put(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.035, 8, 18), basic(0x9dffc4)), 0.56, 1.02, 0.79).rotation.x = Math.PI/2;
+    const core = put(new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), basic(0xd6ffe8)), 0.56, 1.02, 0.84);
+    g.userData.muzzle = core;
+    g.userData.spin = 0.8;
   } else if(k === "wayne"){
     // WAYNE — twin green rings, floating orbs and a little wrench
     const r1 = put(new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.036, 8, 30), basic(0x8fffa8)), 0, 1.18, 0);
@@ -3500,6 +3520,14 @@ function fire(t, target){
     mesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10),
       new THREE.MeshBasicMaterial({color:def.col}));
     speed = 9;
+  } else if(def.proj === "plasma"){
+    // green plasma — bright core wrapped in a soft glow shell
+    mesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8),
+      new THREE.MeshBasicMaterial({color:def.col}));
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8),
+      new THREE.MeshBasicMaterial({color:0x9dffc4, transparent:true, opacity:0.45}));
+    mesh.add(halo);
+    speed = 16;
   } else if(def.proj === "dart"){
     mesh = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.28, 6),
       new THREE.MeshBasicMaterial({color:def.col}));
@@ -4024,7 +4052,8 @@ const SFX = (()=>{
       setTimeout(()=>noise(0.1, 0.16, 3200), 40);
     },
     shoot(kind){
-      if(kind === "dart") blip(900, 0.045, "square", 0.14, 1.4);
+      if(kind === "plasma") blip(1180, 0.09, "sawtooth", 0.13, 0.5);
+      else if(kind === "dart") blip(900, 0.045, "square", 0.14, 1.4);
       else if(kind === "orb") blip(620, 0.1, "sine", 0.16, 0.7);
       else if(kind === "bomb") blip(180, 0.09, "triangle", 0.2, 0.6);
       else blip(760, 0.05, "triangle", 0.16, 1.3);
