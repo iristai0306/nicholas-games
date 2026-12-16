@@ -1323,6 +1323,16 @@ const PATHS = {
   rapid: { key:"rapid", name:"RAPID", col:0x5fd0ff, dmg:1.00, rate:1.28, rng:1.00, desc:"Much faster firing" },
   reach: { key:"reach", name:"REACH", col:0xa8ff7a, dmg:1.12, rate:1.02, rng:1.30, desc:"Longer range + some damage" }
 };
+// WAYNE's three paths: WIND (knockback), WATER (slow beam), FIRE (burn).
+const WAYNE_PATHS = {
+  power: { key:"power", name:"WIND",  col:0xcfe9ff, dmg:1.12, rate:1.05, rng:1.02, push:0.55,
+           desc:"Shots blow enemies back a little" },
+  rapid: { key:"rapid", name:"WATER", col:0x5fd0ff, dmg:1.00, rate:1.20, rng:1.05, slow:0.85,
+           desc:"Continuous water beam — slows enemies a lot" },
+  reach: { key:"reach", name:"FIRE",  col:0xff7a2a, dmg:1.45, rate:1.00, rng:1.00,
+           desc:"More damage. Fireballs + a separate burn beam" }
+};
+const WAYNE_FIRE_BEAM_RANGE = 2.8;   // tiles — fixed, never upgraded
 // Farm path table: same three buttons as combat towers, but they scale income.
 const FARM_PATHS = {
   power: { key:"power", name:"BANK",   col:0xffd451, inc:1.55, desc:"Huge income every wave" },
@@ -1330,7 +1340,9 @@ const FARM_PATHS = {
   reach: { key:"reach", name:"CROPS",  col:0x8fe6ff, inc:1.18, grow:1.06, desc:"Income + 6% every wave, stacks" }
 };
 function pathTableFor(t){
-  return (t && t.base && t.base.isFarm) ? FARM_PATHS : PATHS;
+  if(t && t.base && t.base.isFarm) return FARM_PATHS;
+  if(t && t.base && t.base.key === "wayne") return WAYNE_PATHS;
+  return PATHS;
 }
 function farmPayout(t){
   const b = t.base;
@@ -1367,13 +1379,21 @@ function upgApply(t){
   let dmg  = b.dmg   * Math.pow(UPG_DMG,  lv - 1);
   let rate = b.rate  * Math.pow(UPG_RATE, lv - 1);
   let rng  = b.range * Math.pow(UPG_RNG,  lv - 1);
-  if(t.path && PATHS[t.path]){
-    const over = Math.max(0, lv - 3), p = PATHS[t.path];
+  const ptbl = pathTableFor(t);
+  if(t.path && ptbl[t.path]){
+    const over = Math.max(0, lv - 3), p = ptbl[t.path];
     dmg  *= Math.pow(p.dmg,  over);
     rate *= Math.pow(p.rate, over);
     rng  *= Math.pow(p.rng,  over);
   }
   t.def.dmg = dmg; t.def.rate = rate; t.def.range = rng;
+  if(b.key === "wayne" && t.path && WAYNE_PATHS[t.path]){
+    const wp = WAYNE_PATHS[t.path];
+    t.def.waynePath = t.path;
+    t.def.pathEff = wp.name;
+    t.def.col = wp.col;
+    t.def.fireball = (t.path === "reach");       // FIRE path: normal shots are fireballs
+  }
 }
 
 const PACK = {
@@ -3178,33 +3198,33 @@ function applyUnitTier(t){
       }
       // ---- path-specific flair (LV4+), so the three paths read differently ----
       if(lv >= 4 && t.path === "power"){
-        // POWER: four red blades orbit the unit
+        // POWER: four blades orbit the unit
         for(let i=0;i<4;i++){
           const a = i/4*Math.PI*2 + 0.4;
           const bl = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.36, 4),
-            new THREE.MeshBasicMaterial({color:0xff5f5f}));
+            new THREE.MeshBasicMaterial({color: col}));
           bl.position.set(Math.cos(a)*0.64, 0.85, Math.sin(a)*0.64);
           bl.rotation.x = Math.PI; // point down like fangs
           g.add(bl);
         }
         g.userData.spin = 2.6;
       } else if(lv >= 4 && t.path === "rapid"){
-        // RAPID: three thin cyan rings stacked and spinning fast
+        // RAPID: three thin rings stacked and spinning fast
         for(let i=0;i<3;i++){
           const r = new THREE.Mesh(new THREE.TorusGeometry(0.46 - i*0.07, 0.018, 6, 26),
-            new THREE.MeshBasicMaterial({color:0x5fd0ff}));
+            new THREE.MeshBasicMaterial({color: col}));
           r.rotation.x = Math.PI/2; r.position.y = 0.30 + i*0.26;
           g.add(r);
         }
         g.userData.spin = 5.0;
       } else if(lv >= 4 && t.path === "reach"){
-        // REACH: tall green antenna stack
+        // REACH: tall antenna stack
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 1.05, 6),
-          new THREE.MeshBasicMaterial({color:0xa8ff7a}));
+          new THREE.MeshBasicMaterial({color: col}));
         pole.position.y = 1.45; g.add(pole);
         for(let i=0;i<3;i++){
           const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18 + i*0.07, 0.016, 6, 20),
-            new THREE.MeshBasicMaterial({color:0xa8ff7a}));
+            new THREE.MeshBasicMaterial({color: col}));
           ring.rotation.x = Math.PI/2; ring.position.y = 1.55 + i*0.16;
           g.add(ring);
         }
@@ -3278,10 +3298,10 @@ function placeTower(pad, typeKey){
 
 // ---- continuous beam (GREEN LASER) ---------------------------------
 // A persistent glowing beam mesh stretched from the tower to its target.
-function makeBeamMesh(col){
+function makeBeamMesh(col, coreCol){
   const g = new THREE.Group();
   const core = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1, 8, 1, true),
-    new THREE.MeshBasicMaterial({color:0xd6ffe6, transparent:true, opacity:0.95, side:THREE.DoubleSide}));
+    new THREE.MeshBasicMaterial({color: coreCol === undefined ? 0xd6ffe6 : coreCol, transparent:true, opacity:0.95, side:THREE.DoubleSide}));
   const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1, 8, 1, true),
     new THREE.MeshBasicMaterial({color:col, transparent:true, opacity:0.30, side:THREE.DoubleSide}));
   g.add(core); g.add(glow);
@@ -3344,6 +3364,84 @@ function syncLaserEmitters(t){
   }
   t.holder.add(g);
   t.laserArms = g;
+}
+
+// ---- WAYNE beams -----------------------------------------------------
+function wayneBeamTarget(t, rangeTiles){
+  const range = rangeTiles * TILE;
+  let best = null, bestProg = -1;
+  for(const e of enemies){
+    if(e.dead) continue;
+    const d = Math.hypot(e.holder.position.x - t.pad.x, e.holder.position.z - t.pad.z);
+    if(d > range) continue;
+    const prog = e.wp * 1000 + (1 - Math.hypot(
+      WAYPOINTS[Math.min(e.wp, WAYPOINTS.length-1)].x - e.holder.position.x,
+      WAYPOINTS[Math.min(e.wp, WAYPOINTS.length-1)].z - e.holder.position.z));
+    if(prog > bestProg){ bestProg = prog; best = e; }
+  }
+  return best;
+}
+function wayneDrawBeam(t, target, col, coreCol, width){
+  if(!t.beamGrp) t.beamGrp = makeBeamMesh(col, coreCol);
+  const grp = t.beamGrp;
+  grp.visible = true;
+  const from = new THREE.Vector3(t.holder.position.x, 1.25, t.holder.position.z);
+  const to = target.holder.position.clone(); to.y += 0.75;
+  const dir = to.clone().sub(from);
+  const len = Math.max(0.01, dir.length());
+  grp.position.copy(from).add(to).multiplyScalar(0.5);
+  grp.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.clone().normalize());
+  grp.scale.set(width || 1, len, width || 1);
+  const flick = 0.72 + Math.sin(elapsed * 34) * 0.18;
+  grp.children[0].material.opacity = 0.95 * flick;
+  grp.children[1].material.opacity = 0.30 * flick;
+  const ang = Math.atan2(target.holder.position.x - t.holder.position.x, target.holder.position.z - t.holder.position.z);
+  let rel = ang;
+  while(rel > Math.PI) rel -= Math.PI*2;
+  while(rel < -Math.PI) rel += Math.PI*2;
+  t.model.rotation.y += (rel * 0.22 - t.model.rotation.y) * 0.25;
+}
+// WATER — continuous water beam that slows enemies a lot.
+function updateWayneWaterBeam(t, dt){
+  const target = wayneBeamTarget(t, t.def.range * ADMIN.rangeMul);
+  if(!target){
+    if(t.beamGrp) t.beamGrp.visible = false;
+    return;
+  }
+  const dps = t.def.dmg * t.def.rate * ADMIN.rateMul;
+  damageEnemy(target, dps * dt);
+  if(!target.dead){
+    // constant heavy slow while the beam is on them
+    const already = (target.slowT || 0) > 0 ? (target.slowMul || 0) : 0;
+    target.slowT = Math.max(target.slowT || 0, 0.45);
+    target.slowMul = Math.max(already, WAYNE_PATHS.rapid.slow);
+  }
+  wayneDrawBeam(t, target, 0x5fd0ff, 0xd6f4ff, 1.2);
+  t.beamTick = (t.beamTick || 0) - dt;
+  if(t.beamTick <= 0){
+    t.beamTick = 0.3;
+    SFX.beam();
+    burst(target.holder.position.x, 0.8, target.holder.position.z, 0x5fd0ff, 3, 0.9);
+  }
+}
+// FIRE — a separate continuous fire beam (short FIXED range) that burns.
+function updateWayneFireBeam(t, dt){
+  const target = wayneBeamTarget(t, WAYNE_FIRE_BEAM_RANGE);
+  if(!target){
+    if(t.beamGrp) t.beamGrp.visible = false;
+    return;
+  }
+  const dps = t.def.dmg * t.def.rate * 0.55 * ADMIN.rateMul;
+  damageEnemy(target, dps * dt);
+  wayneDrawBeam(t, target, 0xff7a2a, 0xffd6a0, 0.95);
+  t.fireHitT = (t.fireHitT || 0) - dt;
+  if(t.fireHitT <= 0){
+    t.fireHitT = 0.45;
+    if(Math.random() < WAYNE_BURN_CHANCE_BEAM){
+      applyBurn(target, t.def.dmg * 0.5, WAYNE_BURN_TIME);
+    }
+    burst(target.holder.position.x, 0.8, target.holder.position.z, 0xff7a2a, 3, 0.9);
+  }
 }
 
 // Called every frame for a beam tower: acquire target, stream damage, redraw beam.
@@ -3549,6 +3647,7 @@ function spawnEnemy(typeKey, hpMul, spdMul, goldMul){
     wp: 1,
     gold: Math.round(def.gold * (goldMul || 1)),
     slowT: 0, slowMul: 1,
+    burnT: 0, burnDps: 0,
     bob: Math.random()*Math.PI*2,
     dead: false
   };
@@ -3569,6 +3668,40 @@ function damageEnemy(e, dmg){
   e.hpFg.position.x = -(1-f) * 0.35;
   e.hpFg.material.color.setHex(f > 0.5 ? 0x4dff88 : f > 0.22 ? 0xffd451 : 0xff4d5e);
   if(e.hp <= 0) killEnemy(e);
+}
+
+// ---- WAYNE path helpers ---------------------------------------
+const WAYNE_BURN_TIME = 3.0;      // seconds a burn DOT lasts
+const WAYNE_BURN_CHANCE_BEAM = 0.30;
+const WAYNE_BURN_CHANCE_BALL = 0.15;
+function applyBurn(e, dps, time){
+  if(!e || e.dead) return;
+  e.burnDps = Math.max(e.burnDps || 0, dps);
+  e.burnT = Math.max(e.burnT || 0, time || WAYNE_BURN_TIME);
+  floatText(e.holder.position, "BURN", "#ff9a35");
+}
+// WIND knockback: shove the enemy backwards along the path by (tiles).
+function pushBackEnemy(e, tiles){
+  if(!e || e.dead) return;
+  let dist = tiles * TILE;
+  let guard = 0;
+  const pos = e.holder.position;
+  while(dist > 0 && guard++ < 8){
+    if(e.wp <= 1) break;
+    const prev = WAYPOINTS[e.wp - 1];
+    const dx = prev.x - pos.x, dz = prev.z - pos.z;
+    const d = Math.hypot(dx, dz);
+    if(d <= dist){
+      pos.x = prev.x; pos.z = prev.z;
+      dist -= d;
+      e.wp--;
+    } else {
+      pos.x += dx / d * dist;
+      pos.z += dz / d * dist;
+      dist = 0;
+    }
+  }
+  burst(pos.x, 0.6, pos.z, 0xcfe9ff, 6, 1.1);
 }
 
 function killEnemy(e){
@@ -3719,9 +3852,19 @@ function fire(t, target){
       new THREE.MeshStandardMaterial({color:0x2a2a32, roughness:0.7}));
     speed = 7.5;
   } else if(def.proj === "orb"){
-    mesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10),
-      new THREE.MeshBasicMaterial({color:def.col}));
-    speed = 9;
+    if(def.fireball){
+      // WAYNE FIRE path — his normal attack is a flame ball
+      mesh = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8),
+        new THREE.MeshBasicMaterial({color:0xffb347}));
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8),
+        new THREE.MeshBasicMaterial({color:def.col, transparent:true, opacity:0.5}));
+      mesh.add(halo);
+      speed = 10;
+    } else {
+      mesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10),
+        new THREE.MeshBasicMaterial({color:def.col}));
+      speed = 9;
+    }
   } else if(def.proj === "plasma"){
     // green plasma — bright core wrapped in a soft glow shell
     mesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8),
@@ -3743,7 +3886,7 @@ function fire(t, target){
   mesh.position.copy(from);
   scene.add(mesh);
   projectiles.push({
-    mesh, from, speed, target, def,
+    mesh, from, speed, target, def, tower: t,
     arc: def.proj === "bomb",
     travelled: 0,
     totalDist: from.distanceTo(target.holder.position)
@@ -3901,6 +4044,17 @@ function update(dt){
 
     let mul = 1;
     if(e.slowT > 0){ e.slowT -= dt; mul = 1 - e.slowMul; }
+    // burn (FIRE path DOT)
+    if(e.burnT > 0){
+      e.burnT -= dt;
+      damageEnemy(e, e.burnDps * dt);
+      if(e.dead) continue;
+      e.burnFxT = (e.burnFxT || 0) - dt;
+      if(e.burnFxT <= 0){
+        e.burnFxT = 0.35;
+        burst(e.holder.position.x, 0.9, e.holder.position.z, 0xff7a2a, 2, 0.7);
+      }
+    }
     const sp = e.spd * mul * TILE;
 
     const target = WAYPOINTS[e.wp];
@@ -3967,6 +4121,16 @@ function update(dt){
     if(t.def.proj === "beamc"){
       updateBeamTower(t, dt);
       continue;
+    }
+
+    // WAYNE paths: WATER = continuous water beam (no shots);
+    // FIRE = normal fireball attack PLUS a separate fire beam.
+    if(t.def.waynePath === "rapid"){
+      updateWayneWaterBeam(t, dt);
+      continue;
+    }
+    if(t.def.waynePath === "reach"){
+      updateWayneFireBeam(t, dt);
     }
 
     t.cool -= dt;
@@ -4126,7 +4290,16 @@ function hitProjectile(p, tp){
     if(def.slow){
       p.target.slowT = def.slowT;
       p.target.slowMul = def.slow;
-      p.target.model.traverse(o=>{ if(o.isMesh && o.material && o.material.color){} });
+    }
+    const wp = p.tower && p.tower.def ? p.tower.def.waynePath : null;
+    if(wp === "power"){
+      // WIND: knock the enemy back a little
+      pushBackEnemy(p.target, WAYNE_PATHS.power.push);
+    } else if(wp === "reach" && def.fireball){
+      // FIRE: fireballs have a 15% chance to ignite
+      if(Math.random() < WAYNE_BURN_CHANCE_BALL){
+        applyBurn(p.target, def.dmg * 0.5, WAYNE_BURN_TIME);
+      }
     }
   }
 }
@@ -4539,6 +4712,9 @@ function effectText(def){
   if(def.proj === "melee") return "Point blank";
   if(def.proj === "beam") return "Hitscan";
   if(def.proj === "beamc") return "Continuous beam";
+  if(def.waynePath === "power") return "Knockback";
+  if(def.waynePath === "rapid") return "Water beam · heavy slow";
+  if(def.waynePath === "reach") return "Fireballs + fire beam";
   return "Single target";
 }
 
@@ -4677,6 +4853,7 @@ function refreshPathButtons(t){
     if(!el) return;
     const p = tbl[k];
     el.innerHTML = `<b>${p.name}</b> — ${cost}g<span>${p.desc}</span>`;
+    if(p.col !== undefined) el.style.borderColor = "#" + ("000000" + p.col.toString(16)).slice(-6) + "88";
     el.classList.toggle("poor", G.gold < cost);
   });
 }
