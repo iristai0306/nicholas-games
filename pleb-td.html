@@ -1262,8 +1262,8 @@ const TOWERS = {
   trade:  { key:"trade",  cat:"economy",    model:"trade",       name:"TRADE",  em:"&#128181;",cost:700,  dmg:0, rate:0, range:1.6, proj:"none", col:0x7dffb0, isFarm:true, income:400,  desc:"Trading post. Big gold every wave. No attack." },
   vault:  { key:"vault",  cat:"economy",    model:"vault",       name:"VAULT",  em:"&#127974;",cost:1400, dmg:0, rate:0, range:1.6, proj:"none", col:0x9ecbff, isFarm:true, income:900,  desc:"The bank. Enormous gold every wave. No attack." },
   // personal plebs — one for Nicholas, one for Wayne. Always owned, can't be bought.
-  nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:90,  dmg:30,  rate:1.70, range:4.6, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, personal:true, desc:"Nicholas's own pleb. Fast, far and hits like a truck." },
-  wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:90,  dmg:24,  rate:1.55, range:4.3, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.5, slowT:1.6, personal:true, desc:"Wayne's pleb. Slows everything it touches." }
+  nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:650, dmg:95,  rate:2.30, range:6.2, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, personal:true, desc:"Nicholas's own pleb. Blistering hitscan sniper — huge range, huge damage, huge price." },
+  wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:600, dmg:62,  rate:1.90, range:5.5, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.62, slowT:2.4, personal:true, desc:"Wayne's pleb. Deep chilling orbs that slow everything they touch." }
 };
 const PERSONAL_PLEBS = ["nick","wayne"];
 const TOWER_ORDER = ["basic","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","farm","mine","trade","vault","nick","wayne"];
@@ -1335,8 +1335,11 @@ function marketKillBonus(){
   return b;
 }
 function upgCost(base, level){
-  // each level past the first costs 1.5x the previous one
-  return Math.floor(base.cost * 0.75 * Math.pow(1.5, level - 1));
+  // each level past the first costs 1.5x the previous one.
+  // personal plebs cost a lot to PLACE, so their upgrade ladder uses a capped
+  // basis — otherwise upgrading one would cost thousands.
+  const basis = base.personal ? Math.min(base.cost, 320) : base.cost;
+  return Math.floor(basis * 0.75 * Math.pow(1.5, level - 1));
 }
 function upgApply(t){
   const lv = t.level, b = t.base;
