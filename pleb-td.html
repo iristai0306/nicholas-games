@@ -1342,9 +1342,14 @@ const NICHOLAS_PATHS = {
            desc:"Fuga fire arrow — slower, explodes and leaves a 3s burning flame" },
   rapid: { key:"rapid", name:"ICE",   col:0x8fe6ff, dmg:1.08, rate:1.15, rng:1.02,
            desc:"Shoots icicles — heavy slow, can cause frostbite (DOT that also slows)" },
-  reach: { key:"reach", name:"NUKE",  col:0xffd451, dmg:1.30, rate:0.95, rng:1.10,
-           desc:"Nuke strikes explode in a big splash" }
+  reach: { key:"reach", name:"NUKE",  col:0xffd451, dmg:1.30, rate:0.10, rng:1.10,
+           desc:"Calls a nuke from the sky every 10s with his radio. LV5-6 adds strafing jets" }
 };
+const NICK_NUKE_COOLDOWN = 10;    // seconds between nuke strikes (fixed, slow)
+const NICK_NUKE_AOE = 3.5;        // tiles — nuke blast radius
+const NICK_JET_BULLET_MUL = 0.06; // jet bullet damage as a share of the tower's damage
+const NICK_JET_MISSILE_CHANCE = 0.10;  // chance each jet shot is a little missile
+const NICK_JET_MISSILE_AOE = 1.2;      // tiles
 const NICK_FLAME_AOE = 2.2;        // tiles — fuga explosion radius
 const NICK_FLAME_ZONE_R = 2.0;     // tiles — burning ground radius
 const NICK_FLAME_ZONE_T = 3.0;     // seconds the flame lasts
@@ -1417,6 +1422,7 @@ function upgApply(t){
     t.def.col = np.col;
     // FLAME: normal hitscan becomes a slow Fuga fire arrow with splash
     t.def.proj = (t.path === "power") ? "fuga" : (t.path === "rapid" ? "icicle" : "beam");
+    if(t.path === "reach") t.def.rate = 1 / NICK_NUKE_COOLDOWN;   // one nuke call every 10s
     t.def.aoe = (t.path === "power") ? NICK_FLAME_AOE : 0;
     t.def.flameZone = (t.path === "power");
   }
@@ -3264,6 +3270,7 @@ function applyUnitTier(t){
   }
 
   if(t.base && t.base.key === "laser") syncLaserEmitters(t);
+  syncNickNukeKit(t);
 
   t.baseScale = 0.86 * (1 + (lv - 1) * 0.075);
   t.model.scale.setScalar(t.baseScale);
@@ -3705,6 +3712,150 @@ function damageEnemy(e, dmg){
   if(e.hp <= 0) killEnemy(e);
 }
 
+// ---- NUKE path: sky-called nuke strikes + strafing jets ----------
+const nukes = [];
+function launchNuke(t, target){
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10),
+    new THREE.MeshStandardMaterial({color:0x33384a, roughness:0.5, metalness:0.5}));
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.12, 14),
+    new THREE.MeshBasicMaterial({color:0xffd451}));
+  band.rotation.x = Math.PI/2;
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.4, 8),
+    new THREE.MeshBasicMaterial({color:0xff7a2a}));
+  tail.position.y = 0.42; tail.rotation.x = Math.PI;
+  g.add(body); g.add(band); g.add(tail);
+  const tx = target.holder.position.x, tz = target.holder.position.z;
+  g.position.set(tx, 14, tz);
+  scene.add(g);
+  nukes.push({mesh:g, x:tx, z:tz, tower:t});
+  floatText(new THREE.Vector3(tx, 2.0, tz), "NUKE!", "#ffd451");
+}
+function explodeNuke(n){
+  const x = n.x, z = n.z;
+  const dmg = n.tower.def.dmg;
+  burst(x, 0.5, z, 0xffd451, 40, 4.5);
+  burst(x, 1.0, z, 0xff7a2a, 26, 3.4);
+  shockRing(x, 0.12, z, 0xffd451, NICK_NUKE_AOE, 0.9);
+  lightPillar(x, z, 0xffd451, 6.0, 0.7);
+  shake(0.35);
+  SFX.boom();
+  for(const e of [...enemies]){
+    if(e.dead) continue;
+    const d = Math.hypot(e.holder.position.x - x, e.holder.position.z - z);
+    if(d <= NICK_NUKE_AOE * TILE){
+      const falloff = 1 - (d / (NICK_NUKE_AOE*TILE)) * 0.4;
+      damageEnemy(e, dmg * falloff);
+    }
+  }
+}
+function updateNukes(dt){
+  for(let i=nukes.length-1;i>=0;i--){
+    const n = nukes[i];
+    n.mesh.position.y -= 16 * dt;
+    n.mesh.rotation.y += 5 * dt;
+    if(n.mesh.position.y <= 0.6){
+      scene.remove(n.mesh);
+      explodeNuke(n);
+      nukes.splice(i,1);
+    }
+  }
+}
+// Radio prop + jets (LV5 = 1 jet, LV6 = 2 jets)
+function syncNickNukeKit(t){
+  if(!t.base || t.base.key !== "nick" || !t.def || t.def.nickPath !== "reach") return;
+  if(!t.radioMesh){
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.34, 0.12),
+      new THREE.MeshStandardMaterial({color:0x2a2f3a, roughness:0.5, metalness:0.6}));
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 6),
+      new THREE.MeshBasicMaterial({color:0xbfefff}));
+    ant.position.set(0.08, 0.32, 0);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6),
+      new THREE.MeshBasicMaterial({color:0xffd451}));
+    led.position.set(-0.05, 0.12, 0.07);
+    g.add(body); g.add(ant); g.add(led);
+    g.position.set(0.40, 1.05, 0.30);
+    g.rotation.y = -0.3;
+    t.holder.add(g);
+    t.radioMesh = g;
+  }
+  const jetsN = t.level >= 6 ? 2 : (t.level >= 5 ? 1 : 0);
+  if(!t.jetMeshes) t.jetMeshes = [];
+  while(t.jetMeshes.length < jetsN){
+    const jg = new THREE.Group();
+    const bod = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.10, 0.46),
+      new THREE.MeshStandardMaterial({color:0xcfd8e2, roughness:0.4, metalness:0.7}));
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.16),
+      new THREE.MeshStandardMaterial({color:0xffd451}));
+    wing.position.z = -0.06;
+    const cock = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6),
+      new THREE.MeshBasicMaterial({color:0x8fe6ff}));
+    cock.position.set(0, 0.07, 0.08);
+    jg.add(bod); jg.add(wing); jg.add(cock);
+    t.holder.add(jg);
+    t.jetMeshes.push(jg);
+  }
+  while(t.jetMeshes.length > jetsN){
+    const j = t.jetMeshes.pop();
+    t.holder.remove(j);
+  }
+}
+function spawnJetShot(t, jet, target){
+  const isMissile = Math.random() < NICK_JET_MISSILE_CHANCE;
+  const from = new THREE.Vector3(t.holder.position.x + jet.position.x, jet.position.y, t.holder.position.z + jet.position.z);
+  let mesh, speed;
+  if(isMissile){
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.36, 8), new THREE.MeshBasicMaterial({color:0xff7a2a})));
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshBasicMaterial({color:0xffd451, transparent:true, opacity:0.6})));
+    mesh = g; speed = 14;
+  } else {
+    mesh = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), new THREE.MeshBasicMaterial({color:0xfff2a8}));
+    speed = 24;
+  }
+  mesh.position.copy(from);
+  scene.add(mesh);
+  projectiles.push({
+    mesh, from, speed, target,
+    def: { dmg: t.def.dmg * NICK_JET_BULLET_MUL, col: 0xffd451, proj: "bullet", aoe: isMissile ? NICK_JET_MISSILE_AOE : 0 },
+    tower: t, arc: false, travelled: 0, totalDist: from.distanceTo(target.holder.position)
+  });
+}
+function updateNukeJets(t, dt){
+  if(!t.jetMeshes || !t.jetMeshes.length) return;
+  for(let i=0;i<t.jetMeshes.length;i++){
+    const j = t.jetMeshes[i];
+    const a = elapsed * 1.9 + i * Math.PI;
+    j.position.set(Math.cos(a) * 1.15, 1.7 + Math.sin(elapsed*3 + i) * 0.15, Math.sin(a) * 1.15);
+    j.rotation.y = -a + Math.PI/2;
+    j.rotation.z = 0.25;
+  }
+  t.jetCool = (t.jetCool === undefined ? 0.4 : t.jetCool) - dt;
+  if(t.jetCool > 0) return;
+  t.jetCool = 0.22;                  // rapid fire
+  const target = wayneBeamTarget(t, t.def.range * ADMIN.rangeMul);
+  if(!target) return;
+  // stagger the jets a bit so bullets don't all come out in one clump
+  for(const j of t.jetMeshes) spawnJetShot(t, j, target);
+}
+function updateNukeTower(t, dt){
+  // radio-called nuke strike every 10s, dropped from the sky
+  if(t.nukeCool === undefined) t.nukeCool = 2.5;
+  t.nukeCool -= dt;
+  if(t.nukeCool <= 0){
+    const target = wayneBeamTarget(t, t.def.range * ADMIN.rangeMul);
+    if(target){
+      t.nukeCool = NICK_NUKE_COOLDOWN;
+      launchNuke(t, target);
+      if(SFX && SFX.beam) SFX.beam();
+    } else {
+      t.nukeCool = 0.5;
+    }
+  }
+  updateNukeJets(t, dt);
+}
+
 // ---- FLAME path burning ground (NICHOLAS) ----------------------
 const flameZones = [];
 function addFlameZone(x, z, radiusTiles, dps, secs){
@@ -3936,16 +4087,6 @@ function fire(t, target){
         floatText(target.holder.position, "FROZEN", "#8fe6ff");
       }
       burst(target.holder.position.x, 0.8, target.holder.position.z, 0x8fe6ff, 5, 1.2);
-    }
-    if(def.nickPath === "reach"){
-      // NUKE: the hit explodes, damaging everything nearby
-      burst(target.holder.position.x, 0.8, target.holder.position.z, 0xffd451, 16, 2.4);
-      shake(0.14);
-      for(const e of [...enemies]){
-        if(e.dead) continue;
-        const d = Math.hypot(e.holder.position.x - target.holder.position.x, e.holder.position.z - target.holder.position.z);
-        if(d > 0 && d <= 2.5 * TILE) damageEnemy(e, def.dmg * 0.6);
-      }
     }
     t.recoil = 1;
     SFX.beam();
@@ -4258,6 +4399,12 @@ function update(dt){
       continue;
     }
 
+    // NICHOLAS NUKE path: radio-called sky nuke every 10s + strafing jets
+    if(t.def.nickPath === "reach"){
+      updateNukeTower(t, dt);
+      continue;
+    }
+
     // WAYNE paths: WATER = continuous water beam (no shots);
     // FIRE = normal fireball attack PLUS a separate fire beam.
     if(t.def.waynePath === "rapid"){
@@ -4297,6 +4444,9 @@ function update(dt){
 
   // ---- burning ground (FLAME path)
   updateFlameZones(dt);
+
+  // ---- falling nukes (NUKE path)
+  updateNukes(dt);
 
   // ---- projectiles
   for(let i=projectiles.length-1;i>=0;i--){
@@ -4867,7 +5017,7 @@ function setSpCat(def){
 function effectText(def){
   if(def.nickPath === "power") return "Fuga arrow · splash + burning flame";
   if(def.nickPath === "rapid") return "Icicles · slow + frostbite DOT";
-  if(def.nickPath === "reach") return "Nuke blast splash";
+  if(def.nickPath === "reach") return "Sky nuke every 10s + jets";
   if(def.aoe) return "Splash " + def.aoe;
   if(def.proj === "melee") return "Point blank";
   if(def.proj === "beam") return "Hitscan";
@@ -5505,6 +5655,7 @@ function startGame(){
   towers.forEach(t=>boardGroup.remove(t.holder)); towers.length = 0;
   projectiles.forEach(p=>scene.remove(p.mesh)); projectiles.length = 0;
   flameZones.forEach(fz=>{ scene.remove(fz.mesh); fz.mesh.geometry.dispose(); fz.mesh.material.dispose(); }); flameZones.length = 0;
+  nukes.forEach(n=>scene.remove(n.mesh)); nukes.length = 0;
   fx.forEach(f=>scene.remove(f.mesh)); fx.length = 0;
   floaters.forEach(f=>scene.remove(f.spr)); floaters.length = 0;
   pads.forEach(p=>{ p.tower = null; p.ring.material.opacity = 0.42; });
