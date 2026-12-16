@@ -897,7 +897,7 @@
         <b>CLASSIC</b><span>25 waves, then you win</span>
       </button>
       <button class="modeBtn" data-mode="endless" type="button">
-        <b>ENDLESS</b><span>50 waves — can you reach the end?</span>
+        <b>ENDLESS</b><span>Never stops. How far can you go?</span>
       </button>
     </div>
     <div class="diffHead">DIFFICULTY — <b id="diffCur">MEDIUM</b></div>
@@ -1303,11 +1303,10 @@ const PLEB_UNLOCK = {
 };
 const PACK_KEY = "plebtd_pack_v1";
 
-// ENDLESS has a finish line too: survive this many waves and the run is won.
-const ENDLESS_WAVES = 50;
+// CLASSIC ends at wave 25. ENDLESS has NO cap — it runs forever.
 const CLASSIC_WAVES = 25;
-function waveCap(){ return G.endless ? ENDLESS_WAVES : CLASSIC_WAVES; }
-function atFinalWave(){ return G.wave >= waveCap(); }
+function waveCap(){ return G.endless ? Infinity : CLASSIC_WAVES; }
+function atFinalWave(){ return !G.endless && G.wave >= CLASSIC_WAVES; }
 
 // ---- tower upgrades (Lv1 -> Lv6) ------------------------------
 // Costs are paid in gold mid-battle, so upgrades compete with placing new
@@ -5229,10 +5228,8 @@ function winGame(){
   refreshBestPill();
   const res = recordRun();
   SFX.waveClear();
-  document.getElementById("overTitle").textContent = G.endless ? "ENDLESS COMPLETE" : "VICTORY";
-  const body = G.endless
-    ? `Endless conquered — all ${ENDLESS_WAVES} waves cleared!`
-    : `All ${CLASSIC_WAVES} waves cleared. The core stands.`;
+  document.getElementById("overTitle").textContent = "VICTORY";
+  const body = `All ${CLASSIC_WAVES} waves cleared. The core stands.`;
   document.getElementById("overBody").innerHTML =
     `${body}<br>Score: <b>${G.score}</b><br>Damage dealt: <b>${Math.round(G.damage).toLocaleString()}</b>`
     + (res.kills && res.kills.pos === 1 ? "<br><span style='color:#ffd451;font-size:12px'>\u{1F947} NEW KILLS RECORD!</span>" : "");
