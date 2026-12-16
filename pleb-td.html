@@ -1268,10 +1268,10 @@ const TOWERS = {
   nova:   { key:"nova",   cat:"controller", model:"pleb_mage",   name:"NOVA",   em:"&#10024;", cost:320, dmg:180,  rate:1.60, range:4.4, proj:"orb",  col:0x8fe6ff, tint:0x6fc8ff, slow:0.5, slowT:1.8, desc:"Chilling novas. Strong slow + good reach." },
   venom:  { key:"venom",  cat:"assassin",   model:"pleb_brute",  name:"VENOM",  em:"&#129000;", cost:240, dmg:320,  rate:1.10, range:2.7, proj:"orb",  col:0x8cff5a, tint:0x5fd66f, slow:0.45, slowT:2.0, desc:"Toxic orbs — solid damage and a long slow." },
   titan:  { key:"titan",  cat:"defensive",  model:"pleb_guard",  name:"TITAN",  em:"&#128170;", cost:380, dmg:840,  rate:0.62, range:2.3, proj:"melee",col:0xffd451, tint:0xd8a53a, desc:"A wall. Huge point-blank hits right on the path." },
-  laser:  { key:"laser",  cat:"damage",     model:"pleb_basic",  name:"GREEN LASER", em:"&#128994;", cost:150, dmg:260, rate:1.15, range:4.0, proj:"beamc", col:0x3dff7a, tint:0x3dff7a, desc:"Streams a continuous green plasma beam from his hand blaster." },
+  laser:  { key:"laser",  cat:"damage",     model:"pleb_basic",  name:"GREEN LASER", em:"&#128994;", cost:400, dmg:260, rate:1.15, range:4.0, proj:"beamc", col:0x3dff7a, tint:0x3dff7a, hero:true, desc:"Streams a continuous green plasma beam from his hand blaster. Rare — unlock in the MART." },
   // personal plebs — one for Nicholas, one for Wayne. Always owned, can't be bought.
-  nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:650, dmg:950,  rate:2.30, range:6.2, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, personal:true, desc:"Nicholas's own pleb. Blistering hitscan sniper — huge range, huge damage, huge price." },
-  wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:600, dmg:620,  rate:1.90, range:5.5, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.62, slowT:2.4, personal:true, desc:"Wayne's pleb. Deep chilling orbs that slow everything they touch." }
+  nick:   { key:"nick",   cat:"sniper",     model:"pleb_king",   name:"NICHOLAS", em:"&#9889;", cost:1000, dmg:950,  rate:2.30, range:6.2, proj:"beam",  col:0x5fe8ff, tint:0x2ad4ff, hero:true, desc:"Nicholas's own pleb. Blistering hitscan sniper — huge range, huge damage, huge price." },
+  wayne:  { key:"wayne",  cat:"controller", model:"pleb_banner", name:"WAYNE",  em:"&#128295;", cost:900, dmg:620,  rate:1.90, range:5.5, proj:"orb",   col:0x8fffa8, tint:0x57e08c, slow:0.62, slowT:2.4, hero:true, desc:"Wayne's pleb. Deep chilling orbs that slow everything they touch." }
 };
 const PERSONAL_PLEBS = ["nick","wayne"];
 const TOWER_ORDER = ["basic","pip","tack","sling","laser","scout","guard","bomber","mage","brute","banner","king","tesla","cannon","reaper","watch","nova","venom","titan","farm","mine","trade","vault","nick","wayne"];
@@ -1297,9 +1297,9 @@ const PLEB_UNLOCK = {
   bomber:120, mage:150, banner:180, brute:220, king:300,
   tesla:200, cannon:280, reaper:320, watch:260,
   farm:0, mine:0, trade:0, vault:0,
-  pip:0, tack:0, sling:0, laser:0,
+  pip:0, tack:0, sling:0, laser:600,
   nova:190, venom:170, titan:210,
-  nick:0, wayne:0
+  nick:1200, wayne:1000
 };
 const PACK_KEY = "plebtd_pack_v1";
 
@@ -1348,7 +1348,7 @@ function upgCost(base, level){
   // each level past the first costs 1.5x the previous one.
   // personal plebs cost a lot to PLACE, so their upgrade ladder uses a capped
   // basis — otherwise upgrading one would cost thousands.
-  const basis = base.personal ? Math.min(base.cost, 320) : base.cost;
+  const basis = (base.personal || base.hero) ? Math.min(base.cost, 320) : base.cost;
   return Math.floor(basis * 0.75 * Math.pow(1.5, level - 1));
 }
 function upgApply(t){
@@ -1404,15 +1404,23 @@ function loadPack(){
         });
         savePack();
       }
+      // GREEN LASER / NICHOLAS / WAYNE are now rare MART unlocks too — strip
+      // the free copies out of older saves once.
+      if(!j.hardV4){
+        ["laser","nick","wayne"].forEach(k=>{
+          PACK.owned = PACK.owned.filter(x=>x !== k);
+          PACK.equipped = PACK.equipped.filter(x=>x !== k);
+        });
+        savePack();
+      }
     }catch(e){}
   } else {
     // fresh player: a balanced default pack of 5
-    PACK.equipped = ["basic","sling","laser","farm","nick"].slice(0, MAX_ARMY);
+    PACK.equipped = ["basic","sling","guard","pip","farm"].slice(0, MAX_ARMY);
     savePack();
   }
   // these are always owned
-  ["basic","scout","guard","pip","tack","sling","laser","farm","mine","trade","vault"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
-  PERSONAL_PLEBS.forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
+  ["basic","scout","guard","pip","tack","sling","farm","mine","trade","vault"].forEach(k=>{ if(!PACK.owned.includes(k)) PACK.owned.push(k); });
   PACK.equipped = PACK.equipped.filter(k=>PACK.owned.includes(k)).slice(0, MAX_ARMY);
   PACK.equipped = [...new Set(PACK.equipped)];
 }
@@ -1420,7 +1428,7 @@ function loadPack(){
 function savePack(){
   try{
     localStorage.setItem(PACK_KEY, JSON.stringify({
-      blep: PACK.blep, owned: PACK.owned, equipped: PACK.equipped, personalV2: true, startersV3: true
+      blep: PACK.blep, owned: PACK.owned, equipped: PACK.equipped, personalV2: true, startersV3: true, hardV4: true
     }));
   }catch(e){}
 }
@@ -2082,8 +2090,8 @@ function adminHandle(key){
       savePack();
       break;
     case "wipepack":
-      PACK.owned = ["basic","scout","guard","pip","tack","sling","laser","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
-      PACK.equipped = ["basic","scout","guard","pip","tack","sling","laser","farm","mine","trade","vault"].concat(PERSONAL_PLEBS);
+      PACK.owned = ["basic","scout","guard","pip","tack","sling","farm","mine","trade","vault"];
+      PACK.equipped = ["basic","scout","guard","pip","tack","sling","farm","mine","trade","vault"].slice(0, MAX_ARMY);
       PACK.blep = 0;
       savePack();
       break;
