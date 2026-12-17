@@ -1474,16 +1474,18 @@ const player = {
   bobT: 0,
   jumpH: 0, vy: 0, air: false, jumpHold: false, landT: 0,
   dustT: 0,
-  speed: 7.5, sprint: 13.5, height: 1.75
+  speed: 2.4, sprint: 5.1, height: 1.75
 };
 const PHYS = {
-  accel: 44,      // ground acceleration units/s^2
-  decel: 40,      // ground friction when no input
-  airAccel: 12,   // steering in the air
-  gravity: 30,
-  jumpV: 10.6,
+  accel: 18,      // ground acceleration units/s^2
+  decel: 22,      // ground friction when no input
+  airAccel: 7,    // steering in the air
+  gravity: 24,
+  jumpV: 7.4,
   jumpCut: 0.45,  // releasing JUMP early cuts the rise
 };
+// natural stride speed of each clip (m/s at timeScale 1) — measured from the rig
+const ANIM_SPEED = { Walk: 2.05, Run: 4.15, CrouchWalk: 0.55 };
 const keys = Object.create(null);
 addEventListener('keydown', e => {
   keys[e.code] = true;
@@ -1782,13 +1784,15 @@ function updatePlayer(dt){
     player.turnRate *= Math.max(0, 1 - dt*6);
   }
 
-  // --- head bob & footstep dust ---
-  const moving = spd > 0.6;
-  player.bobT += dt * (sprint ? 13 : 9) * (moving ? 1 : 0.2);
-  const bob = (CFG.headBob && moving && !player.air) ? Math.sin(player.bobT) * (sprint ? 0.055 : 0.032) : 0;
+  // --- head bob & footstep dust (cadence follows the walk/run clip) ---
+  const moving = spd > 0.45;
+  const cycle = sprint ? 0.60 : 0.93;                 // s per full cycle at timeScale 1
+  const cadence = (cycle / Math.max(0.6, Math.min(1.5, spd / (sprint ? ANIM_SPEED.Run : ANIM_SPEED.Walk)))) / 2;
+  player.bobT += dt * (sprint ? 10.6 : 6.75) * (moving ? 1 : 0.2);
+  const bob = (CFG.headBob && moving && !player.air) ? Math.sin(player.bobT * 2) * (sprint ? 0.036 : 0.022) : 0;
   if(moving && !player.air){
     player.dustT -= dt;
-    if(player.dustT <= 0){ player.dustT = sprint ? 0.11 : 0.19; spawnDust(player.pos.x, player.pos.z, sprint ? 3 : 2, 0.8); }
+    if(player.dustT <= 0){ player.dustT = cadence; spawnDust(player.pos.x, player.pos.z, sprint ? 3 : 2, 0.8); }
   }
 
   // --- landing squash / lean ---
@@ -1810,12 +1814,13 @@ function updatePlayer(dt){
     const sy = 1 - player.landT * 0.16, sxz = 1 + player.landT * 0.07;
     hero.obj.scale.set(sxz, sy, sxz);
 
-    if(sprint && spd > 2) heroPlay('Run');
-    else if(spd > 0.6) heroPlay('Walk');
+    if(player.air) heroPlay('Air', 0.12);
+    else if(sprint && spd > 1.6) heroPlay('Run');
+    else if(spd > 0.45) heroPlay('Walk');
     else heroPlay('Idle');
     if(hero.current){
-      if(hero.current === hero.actions.Walk) hero.current.timeScale = Math.min(1.6, Math.max(0.7, spd/7.5));
-      else if(hero.current === hero.actions.Run) hero.current.timeScale = Math.min(1.4, Math.max(0.8, spd/13.5));
+      if(hero.current === hero.actions.Walk) hero.current.timeScale = Math.min(1.5, Math.max(0.75, spd / ANIM_SPEED.Walk));
+      else if(hero.current === hero.actions.Run) hero.current.timeScale = Math.min(1.5, Math.max(0.8, spd / ANIM_SPEED.Run));
       else hero.current.timeScale = 1;
     }
   }

@@ -207,7 +207,7 @@
     </div>
 
     <div class="option-group">
-      <h3>Body</h3>
+      <h3>Body <span class="count">build only</span></h3>
       <div class="slider-row">
         <label>Height <span class="val" id="v-height">0.50</span></label>
         <input type="range" id="s-height" min="0" max="1" step="0.01" value="0.5">
@@ -247,26 +247,6 @@
     </div>
 
     <div class="option-group">
-      <h3>Face</h3>
-      <div class="slider-row">
-        <label>Head Size <span class="val" id="v-headsize">0.50</span></label>
-        <input type="range" id="s-headsize" min="0" max="1" step="0.01" value="0.5">
-      </div>
-      <div class="slider-row">
-        <label>Jaw <span class="val" id="v-jaw">0.50</span></label>
-        <input type="range" id="s-jaw" min="0" max="1" step="0.01" value="0.5">
-      </div>
-      <div class="slider-row">
-        <label>Cheeks <span class="val" id="v-cheeks">0.50</span></label>
-        <input type="range" id="s-cheeks" min="0" max="1" step="0.01" value="0.5">
-      </div>
-      <div class="slider-row">
-        <label>Nose <span class="val" id="v-nose">0.50</span></label>
-        <input type="range" id="s-nose" min="0" max="1" step="0.01" value="0.5">
-      </div>
-    </div>
-
-    <div class="option-group">
       <h3>Skin Tone <span class="count" id="c-skins"></span></h3>
       <div class="swatch-row" id="skins"></div>
     </div>
@@ -279,16 +259,6 @@
     <div class="option-group">
       <h3>Hair Colour <span class="count" id="c-haircols"></span></h3>
       <div class="swatch-row" id="haircols"></div>
-    </div>
-
-    <div class="option-group">
-      <h3>Eye Colour <span class="count" id="c-eyecols"></span></h3>
-      <div class="swatch-row" id="eyecols"></div>
-    </div>
-
-    <div class="option-group">
-      <h3>Shorts Colour <span class="count" id="c-briefcols"></span></h3>
-      <div class="swatch-row" id="briefcols"></div>
     </div>
 
     <div class="option-group">
@@ -316,18 +286,11 @@ const EYECOLS = ['#2a1c10','#4a2f14','#6b4423','#2e6b4f','#3d7a4a','#3a6ea5','#5
 const BRIEFCOLS = ['#12141c','#22252f','#2a2d3a','#4a4d5e','#6c5ce7','#a855f7',
                    '#4a9eff','#1ad8ff','#ef4444','#22c55e','#facc15','#ec4899'];
 
+// Only the styles the in-world rig actually ships (see assets/distorted-char-rigged.glb).
+// Extra meshes caused style/visibility bugs, so the list is trimmed to what renders.
 const HAIRS = [
   { id: 'none',       label: '🚫', name: 'None' },
   { id: 'short01',    label: '✂️', name: 'Short 1' },
-  { id: 'short02',    label: '💈', name: 'Short 2' },
-  { id: 'short03',    label: '🧑', name: 'Short 3' },
-  { id: 'short04',    label: '👦', name: 'Short 4' },
-  { id: 'afro01',     label: '🌀', name: 'Afro' },
-  { id: 'long01',     label: '💇', name: 'Long' },
-  { id: 'ponytail01', label: '🎀', name: 'Ponytail' },
-  { id: 'bob01',      label: '💇‍♀️', name: 'Bob' },
-  { id: 'bob02',      label: '🌸', name: 'Bob 2' },
-  { id: 'braid01',    label: '🪢', name: 'Braid' },
 ];
 
 // every slider -> morph target name on the model
@@ -340,10 +303,6 @@ const SLIDERS = [
   ['s-waist','v-waist','waist','Waist'],
   ['s-hips','v-hips','hips','Hips'],
   ['s-glutes','v-glutes','glutes','Glutes'],
-  ['s-headsize','v-headsize','headsize','Head Size'],
-  ['s-jaw','v-jaw','jaw','Jaw'],
-  ['s-cheeks','v-cheeks','cheeks','Cheeks'],
-  ['s-nose','v-nose','nose','Nose'],
 ];
 
 const DEFAULT_STATE = {
@@ -501,8 +460,6 @@ function slider(id, vid, key, apply, fmt) {
 function buildUI() {
   swatches('skins', SKINS, 'skin', applySkin, 'c-skins');
   swatches('haircols', HAIRCOLS, 'hairCol', applyHairCol, 'c-haircols');
-  swatches('eyecols', EYECOLS, 'eye', applyEye, 'c-eyecols');
-  swatches('briefcols', BRIEFCOLS, 'briefCol', applyBriefs, 'c-briefcols');
   buildHairs();
   for (const [id, vid, key] of SLIDERS) slider(id, vid, key, applyMorphs);
   const nameEl = document.getElementById('char-name');
@@ -522,7 +479,7 @@ function applyName() {
 }
 
 function refreshUI() {
-  const pairs = [['skins','skin'],['haircols','hairCol'],['eyecols','eye'],['briefcols','briefCol']];
+  const pairs = [['skins','skin'],['haircols','hairCol']];
   for (const [cid, key] of pairs) {
     document.querySelectorAll('#' + cid + ' .swatch').forEach((e, i) => e.classList.toggle('active', i === state[key]));
   }
@@ -540,8 +497,6 @@ function refreshUI() {
 document.getElementById('random-btn').addEventListener('click', () => {
   state.skin = Math.floor(Math.random()*SKINS.length);
   state.hairCol = Math.floor(Math.random()*HAIRCOLS.length);
-  state.eye = Math.floor(Math.random()*EYECOLS.length);
-  state.briefCol = Math.floor(Math.random()*BRIEFCOLS.length);
   state.hair = HAIRS[Math.floor(Math.random()*HAIRS.length)].id;
   for (const [, , key] of SLIDERS) state[key] = Math.random();
   applyAll(); refreshUI();
