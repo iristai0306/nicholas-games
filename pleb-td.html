@@ -3480,6 +3480,7 @@ const WAYNE_WAVE_TRAVEL = 2.2;       // seconds to roll from base to path end
 const WAYNE_WAVE_SURGE_T = 3.0;      // seconds of push+damage once it reaches the end
 const WAYNE_WAVE_PUSH_RATE = 1.5;    // tiles per second pushed back during the surge
 const WAYNE_WAVE_DMG_MUL = 0.5;      // surge dps as a share of tower dmg*rate
+const WAYNE_WAVE_HIT_R = 1.25;       // tiles — the rolling wave also hits enemies it touches
 const waterWaves = [];
 
 function pathTotalLen(){
@@ -3530,6 +3531,19 @@ function updateWaterWaves(dt){
       const k = Math.min(1, w.dist / Math.max(w.len, 0.01));
       w.mesh.scale.setScalar(0.8 + k * 0.5);
       w.mesh.children[0].rotation.z += dt * 3;
+      // the rolling wave also affects enemies it touches (before reaching the end)
+      const wr = WAYNE_WAVE_HIT_R * TILE;
+      for(const e of [...enemies]){
+        if(e.dead) continue;
+        const d = Math.hypot(e.holder.position.x - w.mesh.position.x, e.holder.position.z - w.mesh.position.z);
+        if(d > wr) continue;
+        damageEnemy(e, w.dps * dt * 0.6);
+        if(e.dead) continue;
+        slideEnemyBack(e, WAYNE_WAVE_PUSH_RATE * dt * 0.5);
+        if(Math.random() < dt * 5){
+          burst(e.holder.position.x, 0.6, e.holder.position.z, 0x8fe6ff, 2, 0.8);
+        }
+      }
       if(w.dist >= w.len){
         w.surge = WAYNE_WAVE_SURGE_T;
         burst(w.mesh.position.x, 0.5, w.mesh.position.z, 0x8fe6ff, 22, 2.6);
