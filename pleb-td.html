@@ -1347,7 +1347,7 @@ const NICHOLAS_PATHS = {
   power: { key:"power", name:"FLAME", col:0xff6a2a, dmg:1.40, rate:1.00, rng:1.00,
            desc:"Fuga fire arrow — slower, explodes and leaves a 3s burning flame" },
   rapid: { key:"rapid", name:"ICE",   col:0x8fe6ff, dmg:1.08, rate:1.32, rng:1.02,
-           desc:"Shoots icicles — heavy slow, can cause frostbite (DOT that also slows)" },
+           desc:"Glacier icicles fill a frost bar then freeze. Frost aura slows, chills and frostbites" },
   reach: { key:"reach", name:"NUKE",  col:0xffd451, dmg:1.30, rate:0.10, rng:1.10,
            desc:"Calls a nuke from the sky every 10s with his radio. LV5-6 adds strafing jets" }
 };
@@ -3951,6 +3951,17 @@ function spawnEnemy(typeKey, hpMul, spdMul, goldMul){
   barG.visible = false;
   holder.add(barG);
 
+  // frost bar (ICE path) — fills with glacier hits / frost aura
+  const frostG = new THREE.Group();
+  const fbg = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.07),
+    new THREE.MeshBasicMaterial({color:0x0c2030, transparent:true, opacity:0.85}));
+  const ffg = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.07),
+    new THREE.MeshBasicMaterial({color:0x8fe6ff}));
+  ffg.position.z = 0.001;
+  frostG.add(fbg); frostG.add(ffg);
+  frostG.visible = false;
+  holder.add(frostG);
+
   const start = WAYPOINTS[0];
   holder.position.copy(start);
 
@@ -3963,6 +3974,8 @@ function spawnEnemy(typeKey, hpMul, spdMul, goldMul){
     spd: def.spd * spdMul,
     wp: 1,
     gold: Math.round(def.gold * (goldMul || 1)),
+    frostBarG: frostG, frostBarFg: ffg,
+    frostBar: 0, frozenT: 0, frostBarIdle: 0,
     slowT: 0, slowMul: 1,
     burnT: 0, burnDps: 0,
     frostT: 0, frostDps: 0,
@@ -4197,11 +4210,91 @@ function updateFlameZones(dt){
 // ---- FROSTBITE (ICE path DOT that also slows) ------------------
 const NICK_FROST_CHANCE = 0.35;
 const NICK_FROST_TIME = 3.0;
-function applyFrostbite(e, dps, time){
+function applyFrostbite(e, dps, time, silent){
   if(!e || e.dead) return;
   e.frostDps = Math.max(e.frostDps || 0, dps);
   e.frostT = Math.max(e.frostT || 0, time || NICK_FROST_TIME);
-  floatText(e.holder.position, "FROSTBITE", "#8fe6ff");
+  if(!silent) floatText(e.holder.position, "FROSTBITE", "#8fe6ff");
+}
+
+// ---- ICE path: glaciers build a FROST BAR, a few hits freeze ------
+const NICK_FROST_BAR_MAX = 4;        // glacier hits to freeze (frost bar full)
+const NICK_FROST_FREEZE_T = 2.6;     // seconds frozen solid (speed 0)
+const NICK_FROST_AURA_R = 2.2;       // tiles — small frost aura around Nicholas
+const NICK_FROST_AURA_SLOW = 0.78;   // big slow inside the aura
+const NICK_FROST_AURA_HITS = 0.5;    // frost-bar hits per second inside aura
+const NICK_FROST_AURA_DPS = 0.16;    // aura frostbite dps as a share of tower dmg
+
+// Apply a slow correctly: slowMul is the AMOUNT of slow (higher = slower),
+// so only take the max against an active slow — not the spawn default of 1.
+function applySlow(e, mul, secs){
+  if(!e || e.dead) return;
+  if((e.slowT || 0) <= 0) e.slowMul = 0;
+  e.slowMul = Math.max(e.slowMul || 0, mul);
+  e.slowT = Math.max(e.slowT || 0, secs);
+}
+
+function addFrostHits(e, hits){
+  if(!e || e.dead) return;
+  if((e.frozenT || 0) > 0) return;       // already frozen
+  e.frostBar = Math.min(NICK_FROST_BAR_MAX, (e.frostBar || 0) + hits);
+  e.frostBarIdle = 0;                     // resets the decay timer
+  if(e.frostBar >= NICK_FROST_BAR_MAX){
+    e.frostBar = 0;
+    e.frozenT = NICK_FROST_FREEZE_T;
+    floatText(e.holder.position, "FROZEN", "#8fe6ff");
+    burst(e.holder.position.x, 0.8, e.holder.position.z, 0xcdf4ff, 12, 1.7);
+    SFX.beam();
+  }
+}
+// One glacier hit: heavy slow, frost-bar hit, chance of frostbite.
+function glacierHit(e, def){
+  if(!e || e.dead) return;
+  applySlow(e, 0.7, 2.2);
+  burst(e.holder.position.x, 0.8, e.holder.position.z, 0x8fe6ff, 6, 1.2);
+  addFrostHits(e, 1);
+  if(Math.random() < NICK_FROST_CHANCE){
+    applyFrostbite(e, def.dmg * 0.35, NICK_FROST_TIME);
+  }
+}
+
+// Small frost aura around an ICE-path NICHOLAS: enemies inside get a BIG slow,
+// gain 0.5 frost-bar hits per second, and catch frostbite.
+function updateNickFrostAura(t, dt){
+  const R = NICK_FROST_AURA_R * TILE;
+  if(!t.frostAura){
+    const g = new THREE.Group();
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(R, 44),
+      new THREE.MeshBasicMaterial({color:0x8fe6ff, transparent:true, opacity:0.10, side:THREE.DoubleSide, depthWrite:false}));
+    disc.rotation.x = -Math.PI/2; disc.position.y = 0.055;
+    const rim = new THREE.Mesh(new THREE.RingGeometry(R*0.93, R, 52),
+      new THREE.MeshBasicMaterial({color:0xcdf4ff, transparent:true, opacity:0.55, side:THREE.DoubleSide, depthWrite:false}));
+    rim.rotation.x = -Math.PI/2; rim.position.y = 0.065;
+    g.add(disc); g.add(rim);
+    t.holder.add(g);
+    t.frostAura = g;
+    t.frostAuraTick = 0;
+  }
+  const pulse = 0.75 + Math.sin(elapsed * 3.2) * 0.25;
+  t.frostAura.children[1].material.opacity = 0.45 * pulse;
+  t.frostAura.children[0].material.opacity = 0.09 * pulse;
+  t.frostAuraTick -= dt;
+  const doTick = t.frostAuraTick <= 0;
+  if(doTick) t.frostAuraTick = 0.25;
+  for(const e of [...enemies]){
+    if(e.dead) continue;
+    const d = Math.hypot(e.holder.position.x - t.pad.x, e.holder.position.z - t.pad.z);
+    if(d > R) continue;
+    // big slow while standing in the frost
+    applySlow(e, NICK_FROST_AURA_SLOW, 0.4);
+    // 0.5 frost-bar hits per second
+    addFrostHits(e, NICK_FROST_AURA_HITS * dt);
+    if(e.dead) continue;
+    if(doTick){
+      applyFrostbite(e, t.def.dmg * NICK_FROST_AURA_DPS, 1.2, true);
+      burst(e.holder.position.x, 0.5, e.holder.position.z, 0x8fe6ff, 2, 0.7);
+    }
+  }
 }
 
 // ---- WAYNE path helpers ---------------------------------------
@@ -4383,14 +4476,8 @@ function fire(t, target){
     damageEnemy(target, def.dmg);
     burst(target.holder.position.x, 0.8, target.holder.position.z, def.col, 8, 1.4);
     if(def.nickPath === "rapid" && target && !target.dead){
-      // ICE: heavy slow, with a chance to freeze solid
-      target.slowT = Math.max(target.slowT || 0, 2.2);
-      target.slowMul = Math.max(target.slowMul || 0, 0.7);
-      if(Math.random() < 0.25){
-        target.slowT = 2.0; target.slowMul = 1.0;     // frozen: speed x0
-        floatText(target.holder.position, "FROZEN", "#8fe6ff");
-      }
-      burst(target.holder.position.x, 0.8, target.holder.position.z, 0x8fe6ff, 5, 1.2);
+      // ICE: glacier hit — slow, frost bar, freeze on full bar, frostbite chance
+      glacierHit(target, def);
     }
     t.recoil = 1;
     SFX.beam();
@@ -4617,6 +4704,17 @@ function update(dt){
 
     let mul = 1;
     if(e.slowT > 0){ e.slowT -= dt; mul = 1 - e.slowMul; }
+    // ICE frost bar: freezes solid at max for a few seconds; decays if left alone
+    if(e.frozenT > 0){
+      e.frozenT -= dt;
+      mul = 0;
+      e.frostBar = NICK_FROST_BAR_MAX;
+    } else if(e.frostBar > 0){
+      e.frostBarIdle = (e.frostBarIdle || 0) + dt;
+      if(e.frostBarIdle > 1.5){
+        e.frostBar = Math.max(0, e.frostBar - dt * 0.8);
+      }
+    }
     // frostbite (ICE path DOT that also slows)
     if(e.frostT > 0){
       e.frostT -= dt;
@@ -4678,6 +4776,19 @@ function update(dt){
     if(e.hpBar.visible){
       e.hpBar.position.y = MODEL_H * (e.def.scale/0.62) + 0.08;
     }
+    // frost bar (ICE path) sits just under the hp bar
+    if(e.frostBarG){
+      const showFrost = (e.frostBar > 0 || e.frozenT > 0);
+      e.frostBarG.visible = showFrost;
+      if(showFrost){
+        const ff = e.frozenT > 0 ? 1 : Math.max(0, Math.min(1, e.frostBar / NICK_FROST_BAR_MAX));
+        e.frostBarG.quaternion.copy(camera.quaternion);
+        e.frostBarFg.scale.x = Math.max(0.02, ff);
+        e.frostBarFg.position.x = -(1 - ff) * 0.25;
+        e.frostBarFg.material.color.setHex(e.frozenT > 0 ? 0xd6f4ff : 0x8fe6ff);
+        e.frostBarG.position.y = MODEL_H * (e.def.scale/0.62) - 0.02;
+      }
+    }
   }
 
   // ---- towers
@@ -4715,6 +4826,11 @@ function update(dt){
     if(t.def.nickPath === "reach"){
       updateNukeTower(t, dt);
       continue;
+    }
+
+    // NICHOLAS ICE path: frost aura around him
+    if(t.def.nickPath === "rapid"){
+      updateNickFrostAura(t, dt);
     }
 
     // WIND path: periodic gust blast in addition to its shots
@@ -4914,17 +5030,8 @@ function hitProjectile(p, tp){
       p.target.slowMul = def.slow;
     }
     if(def.nickPath === "rapid" && p.target && !p.target.dead){
-      // ICE: icicle hit — heavy slow, freeze chance, frostbite chance
-      p.target.slowT = Math.max(p.target.slowT || 0, 2.2);
-      p.target.slowMul = Math.max(p.target.slowMul || 0, 0.7);
-      burst(tp.x, 0.8, tp.z, 0x8fe6ff, 6, 1.2);
-      if(Math.random() < 0.25){
-        p.target.slowT = 2.0; p.target.slowMul = 1.0;   // frozen: speed x0
-        floatText(p.target.holder.position, "FROZEN", "#8fe6ff");
-      }
-      if(Math.random() < NICK_FROST_CHANCE){
-        applyFrostbite(p.target, def.dmg * 0.35, NICK_FROST_TIME);
-      }
+      // ICE: glacier hit — slow, frost bar, freeze on full bar, frostbite chance
+      glacierHit(p.target, def);
     }
     const wp = p.tower && p.tower.def ? p.tower.def.waynePath : null;
     if(wp === "power"){
@@ -5348,7 +5455,7 @@ function setSpCat(def){
 
 function effectText(def){
   if(def.nickPath === "power") return "Fuga arrow · splash + burning flame";
-  if(def.nickPath === "rapid") return "Icicles · slow + frostbite DOT";
+  if(def.nickPath === "rapid") return "Icicles · frost bar · freeze · frost aura";
   if(def.nickPath === "reach") return "Sky nuke every 10s + jets";
   if(def.aoe) return "Splash " + def.aoe;
   if(def.proj === "melee") return "Point blank";
