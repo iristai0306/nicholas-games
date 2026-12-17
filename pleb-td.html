@@ -1338,7 +1338,7 @@ const WAYNE_FIRE_BEAM_RANGE_NOTE = 0; // (placeholder removed)
 
 // NICHOLAS's three paths: FLAME (Fuga fire arrow), ICE (slow/freeze), NUKE (splash).
 const NICHOLAS_PATHS = {
-  power: { key:"power", name:"FLAME", col:0xff6a2a, dmg:1.40, rate:0.88, rng:1.00,
+  power: { key:"power", name:"FLAME", col:0xff6a2a, dmg:1.40, rate:1.00, rng:1.00,
            desc:"Fuga fire arrow — slower, explodes and leaves a 3s burning flame" },
   rapid: { key:"rapid", name:"ICE",   col:0x8fe6ff, dmg:1.08, rate:1.32, rng:1.02,
            desc:"Shoots icicles — heavy slow, can cause frostbite (DOT that also slows)" },
@@ -1423,6 +1423,7 @@ function upgApply(t){
     // FLAME: normal hitscan becomes a slow Fuga fire arrow with splash
     t.def.proj = (t.path === "power") ? "fuga" : (t.path === "rapid" ? "icicle" : "beam");
     if(t.path === "reach") t.def.rate = 1 / NICK_NUKE_COOLDOWN;   // one nuke call every 10s
+    if(t.path === "power") t.def.rate = 0.90 + 0.15 * (t.level - 4);  // slow Fuga: ~0.9/s at LV4 -> 1.2/s at LV6
     t.def.aoe = (t.path === "power") ? NICK_FLAME_AOE : 0;
     t.def.flameZone = (t.path === "power");
   }
