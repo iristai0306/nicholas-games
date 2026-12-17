@@ -1328,8 +1328,8 @@ const PATHS = {
 const WAYNE_PATHS = {
   power: { key:"power", name:"WIND",  col:0xcfe9ff, dmg:1.12, rate:1.05, rng:1.02, push:0.55,
            desc:"Blows enemies back (stronger per level) + gust blast every 4s" },
-  rapid: { key:"rapid", name:"WATER", col:0x5fd0ff, dmg:1.00, rate:1.20, rng:1.05, slow:0.85,
-           desc:"Continuous water beam — slows enemies a lot" },
+  rapid: { key:"rapid", name:"WATER", col:0x5fd0ff, dmg:1.15, rate:1.25, rng:1.10, slow:0.88,
+           desc:"Continuous water beam — big slow + steady damage" },
   reach: { key:"reach", name:"FIRE",  col:0xff7a2a, dmg:1.45, rate:1.00, rng:1.00,
            desc:"More damage. Fireballs + a separate burn beam" }
 };
@@ -3473,22 +3473,50 @@ function updateWayneWaterBeam(t, dt){
   }
 }
 // FIRE — a separate continuous fire beam (short FIXED range) that burns.
+// FIRE — a WIDE continuous fire beam (fixed short range) that PIERCES:
+// it hits every enemy along the line up to its full range.
+const WAYNE_FIRE_BEAM_WIDTH = 2.6;   // visual + hit width multiplier
+const WAYNE_FIRE_BEAM_HALF = 0.55;   // tiles either side of the line that get hit
 function updateWayneFireBeam(t, dt){
-  const target = wayneBeamTarget(t, WAYNE_FIRE_BEAM_RANGE);
+  const range = WAYNE_FIRE_BEAM_RANGE;
+  const target = wayneBeamTarget(t, range);
   if(!target){
     if(t.beamGrp) t.beamGrp.visible = false;
     return;
   }
+  const fromX = t.holder.position.x, fromZ = t.holder.position.z;
+  const toX = target.holder.position.x, toZ = target.holder.position.z;
+  const dirX = toX - fromX, dirZ = toZ - fromZ;
+  const dl = Math.hypot(dirX, dirZ) || 1;
+  const ux = dirX/dl, uz = dirZ/dl;
+  // beam runs all the way to the fixed fire range (pierces past the target)
+  const tipX = fromX + ux * range * TILE, tipZ = fromZ + uz * range * TILE;
+  const tip = { holder: { position: new THREE.Vector3(tipX, 0, tipZ) } };
   const dps = t.def.dmg * t.def.rate * 0.55 * ADMIN.rateMul;
-  damageEnemy(target, dps * dt);
-  wayneDrawBeam(t, target, 0xff7a2a, 0xffd6a0, 0.95);
+  const half = WAYNE_FIRE_BEAM_HALF * TILE;
+  for(const e of [...enemies]){
+    if(e.dead) continue;
+    const px = e.holder.position.x - fromX, pz = e.holder.position.z - fromZ;
+    const along = px*ux + pz*uz;                 // distance along beam
+    if(along < 0 || along > range * TILE) continue;
+    const perp = Math.abs(px*uz - pz*ux);        // distance off the line
+    if(perp > half) continue;
+    damageEnemy(e, dps * dt);
+    if(e.dead) continue;
+    if(Math.random() < WAYNE_BURN_CHANCE_BEAM * dt * 2.2){
+      applyBurn(e, t.def.dmg * 0.5, WAYNE_BURN_TIME);
+    }
+    t.fireSpark = (t.fireSpark || 0) - dt;
+    if(t.fireSpark <= 0){
+      t.fireSpark = 0.25;
+      burst(e.holder.position.x, 0.8, e.holder.position.z, 0xff7a2a, 2, 0.9);
+    }
+  }
+  wayneDrawBeam(t, tip, 0xff7a2a, 0xffd6a0, WAYNE_FIRE_BEAM_WIDTH);
   t.fireHitT = (t.fireHitT || 0) - dt;
   if(t.fireHitT <= 0){
-    t.fireHitT = 0.45;
-    if(Math.random() < WAYNE_BURN_CHANCE_BEAM){
-      applyBurn(target, t.def.dmg * 0.5, WAYNE_BURN_TIME);
-    }
-    burst(target.holder.position.x, 0.8, target.holder.position.z, 0xff7a2a, 3, 0.9);
+    t.fireHitT = 0.35;
+    SFX.beam();
   }
 }
 
