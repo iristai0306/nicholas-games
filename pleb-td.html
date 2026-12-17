@@ -3472,16 +3472,65 @@ function updateWayneWaterBeam(t, dt){
     burst(target.holder.position.x, 0.8, target.holder.position.z, 0x5fd0ff, 3, 0.9);
   }
 }
-// ---- WATER path: big water wave launched from the base --------------
-// Every 7s a wave rolls from the base down the whole path. Once it reaches the
-// end it surging for 3 seconds: pushes EVERY enemy backwards and deals damage.
+// ---- WATER path: RUSHING RIVER wave launched from the base --------------
+// Every 7s a river of water launches from the base and rushes down the whole
+// lane (a connected ribbon that follows the path, with a foamy leading edge).
+// When the front reaches the end it surges for 3 seconds pushing + damaging
+// every enemy. While travelling, anything caught in the water is affected too.
 const WAYNE_WAVE_EVERY = 7.0;        // seconds between waves
-const WAYNE_WAVE_TRAVEL = 2.2;       // seconds to roll from base to path end
+const WAYNE_WAVE_TRAVEL = 2.6;       // seconds for the river front to reach the end
 const WAYNE_WAVE_SURGE_T = 3.0;      // seconds of push+damage once it reaches the end
 const WAYNE_WAVE_PUSH_RATE = 1.5;    // tiles per second pushed back during the surge
 const WAYNE_WAVE_DMG_MUL = 0.5;      // surge dps as a share of tower dmg*rate
-const WAYNE_WAVE_HIT_R = 1.25;       // tiles — the rolling wave also hits enemies it touches
+const WAYNE_WAVE_HIT_R = 1.25;       // tiles — head hit radius while rolling
+const WAYNE_RIVER_WIDTH = TILE * 1.28; // visual river width
+const WAYNE_RIVER_HALF  = TILE * 0.74; // half-width of the damage corridor
 const waterWaves = [];
+
+const RIVER_VERT = `
+  varying vec2 vUv;
+  void main(){
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const RIVER_FRAG = `
+  precision highp float;
+  varying vec2 vUv;
+  uniform float uTime;
+  uniform float uHead;
+  uniform float uLen;
+  uniform float uSurge;
+  uniform float uFade;
+  void main(){
+    float s = vUv.y;
+    float u = vUv.x;
+    if(s > uHead) discard;
+    float edgeDist = min(u, 1.0 - u);                 // 0 at banks, 0.5 centre
+    float foamEdge = 1.0 - smoothstep(0.0, 0.20, edgeDist);
+    // fast flowing streaks along the river
+    float flow  = sin(s * 4.6 - uTime * 10.0 + sin(u * 6.0 + uTime * 2.2) * 0.9);
+    float flow2 = sin(s * 11.0 - uTime * 16.0 + u * 5.0);
+    float streak = clamp(flow * 0.5 + 0.5, 0.0, 1.0) * 0.55 + flow2 * 0.10;
+    vec3 deep = vec3(0.04, 0.26, 0.58);
+    vec3 mid  = vec3(0.24, 0.66, 0.95);
+    vec3 foam = vec3(0.86, 0.97, 1.0);
+    vec3 col  = mix(deep, mid, clamp(streak + 0.22, 0.0, 1.0));
+    // white churn along the banks
+    col = mix(col, foam, foamEdge * 0.80);
+    // bright foamy leading edge
+    float head = smoothstep(uHead - 2.4, uHead, s);
+    col = mix(col, foam, head * 0.80);
+    // surge glow pulse along the whole river
+    float pulse = 0.5 + 0.5 * sin(uTime * 9.0 - s * 3.2);
+    col += vec3(0.10, 0.22, 0.30) * uSurge * pulse;
+    float tailFade = smoothstep(0.0, 0.55, s);
+    float alpha = smoothstep(0.0, 0.06, edgeDist) * 0.90;
+    alpha *= mix(0.25, 1.0, tailFade);
+    alpha *= uFade;
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
 
 function pathTotalLen(){
   let L = 0;
@@ -3497,77 +3546,167 @@ function pathPointAt(dist, out){
     const seg = Math.hypot(b.x-a.x, b.z-a.z);
     if(rem <= seg && seg > 0){
       const k = rem/seg;
-      return out.set(a.x + (b.x-a.x)*k, 0.26, a.z + (b.z-a.z)*k);
+      return out.set(a.x + (b.x-a.x)*k, out.y, a.z + (b.z-a.z)*k);
     }
     rem -= seg;
   }
   const last = WAYPOINTS[WAYPOINTS.length-1];
-  return out.set(last.x, 0.26, last.z);
+  return out.set(last.x, out.y, last.z);
 }
+// Dense polyline of the lane (with normals) for the river ribbon.
+function buildRiverPath(){
+  // NOTE: built from the BASE (core crystal = last waypoint) back toward the
+  // enemy spawn, so the river launches from the base and rushes down the lane.
+  const pts = [];
+  let s = 0;
+  const STEP = 0.30;
+  const N = WAYPOINTS.length;
+  for(let i = N-1; i > 0; i--){
+    const a = WAYPOINTS[i], b = WAYPOINTS[i-1];
+    const seg = Math.hypot(b.x-a.x, b.z-a.z);
+    if(seg < 1e-4) continue;
+    const n = Math.max(1, Math.ceil(seg / STEP));
+    for(let k=0;k<n;k++){
+      const f = k/n;
+      pts.push({ x: a.x + (b.x-a.x)*f, z: a.z + (b.z-a.z)*f, s: s + seg*f });
+    }
+    s += seg;
+  }
+  const first = WAYPOINTS[0];
+  pts.push({ x:first.x, z:first.z, s });
+  for(let i=0;i<pts.length;i++){
+    const p = pts[Math.max(0,i-1)], q = pts[Math.min(pts.length-1,i+1)];
+    const tx = q.x - p.x, tz = q.z - p.z;
+    const l = Math.hypot(tx,tz) || 1;
+    pts[i].nx = -tz/l; pts[i].nz = tx/l;
+  }
+  return { pts, len: s };
+}
+function buildRiverMesh(rp){
+  const n = rp.pts.length;
+  const pos = new Float32Array(n*2*3);
+  const uv = new Float32Array(n*2*2);
+  const idx = [];
+  const hw = WAYNE_RIVER_WIDTH/2;
+  for(let i=0;i<n;i++){
+    const p = rp.pts[i];
+    const hx = p.nx*hw, hz = p.nz*hw;
+    pos[i*6+0] = p.x + hx; pos[i*6+1] = 0.085; pos[i*6+2] = p.z + hz;
+    pos[i*6+3] = p.x - hx; pos[i*6+4] = 0.085; pos[i*6+5] = p.z - hz;
+    uv[i*4+0] = 0; uv[i*4+1] = p.s;
+    uv[i*4+2] = 1; uv[i*4+3] = p.s;
+    if(i < n-1){
+      const a = i*2, b = i*2+1, c = (i+1)*2, d = (i+1)*2+1;
+      idx.push(a,c,b, b,c,d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 }, uHead: { value: 0 }, uLen: { value: rp.len },
+      uSurge: { value: 0 }, uFade: { value: 1 }
+    },
+    vertexShader: RIVER_VERT,
+    fragmentShader: RIVER_FRAG,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 6;
+  return { mesh, mat };
+}
+// Distance along the lane measured FROM THE BASE (0 = at the core crystal)
+// so it lines up with the river, which launches from the base.
+function enemyPathDist(e){
+  let d = 0;
+  for(let i=0;i<e.wp && i<WAYPOINTS.length-1;i++){
+    d += Math.hypot(WAYPOINTS[i+1].x-WAYPOINTS[i].x, WAYPOINTS[i+1].z-WAYPOINTS[i].z);
+  }
+  if(e.wp < WAYPOINTS.length){
+    d -= Math.hypot(WAYPOINTS[e.wp].x-e.holder.position.x, WAYPOINTS[e.wp].z-e.holder.position.z);
+  }
+  return Math.max(0, pathTotalLen() - Math.max(0, d));
+}
+
 function spawnWaterWave(t){
-  const g = new THREE.Group();
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.17, 8, 30),
-    new THREE.MeshBasicMaterial({color:0x5fd0ff, transparent:true, opacity:0.75}));
-  ring.rotation.x = Math.PI/2;
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.08, 8, 24),
-    new THREE.MeshBasicMaterial({color:0xd6f4ff, transparent:true, opacity:0.8}));
-  ring2.rotation.x = Math.PI/2; ring2.position.y = 0.08;
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.92, 28),
-    new THREE.MeshBasicMaterial({color:0x8fe6ff, transparent:true, opacity:0.24, side:THREE.DoubleSide, depthWrite:false}));
-  disc.rotation.x = -Math.PI/2; disc.position.y = -0.04;
-  g.add(ring); g.add(ring2); g.add(disc);
-  pathPointAt(0, g.position);
-  scene.add(g);
-  waterWaves.push({ mesh:g, dist:0, len:pathTotalLen(), surge:0,
-    dps: t.def.dmg * t.def.rate * WAYNE_WAVE_DMG_MUL * ADMIN.rateMul });
+  const rp = buildRiverPath();
+  const { mesh, mat } = buildRiverMesh(rp);
+  scene.add(mesh);
+  // foam crest riding the leading edge
+  const crest = new THREE.Mesh(
+    new THREE.TorusGeometry(WAYNE_RIVER_WIDTH/2, 0.10, 8, 28),
+    new THREE.MeshBasicMaterial({ color:0xd6f4ff, transparent:true, opacity:0.9 }));
+  crest.rotation.x = Math.PI/2;
+  pathPointAt(rp.len, crest.position); crest.position.y = 0.14;   // river starts at the base
+  scene.add(crest);
+  waterWaves.push({
+    mesh, mat, crest, dist:0, len:rp.len, surge:0, fade:1, time:0, state:'travel',
+    dps: t.def.dmg * t.def.rate * WAYNE_WAVE_DMG_MUL * ADMIN.rateMul
+  });
+}
+function splashAt(x, z, n){
+  burst(x, 0.5, z, 0x8fe6ff, n||3, 1.2);
 }
 function updateWaterWaves(dt){
   for(let i=waterWaves.length-1;i>=0;i--){
     const w = waterWaves[i];
-    if(w.surge <= 0){
-      // rolling down the path from the base
-      w.dist += (w.len / WAYNE_WAVE_TRAVEL) * dt;
-      pathPointAt(Math.min(w.dist, w.len), w.mesh.position);
-      const k = Math.min(1, w.dist / Math.max(w.len, 0.01));
-      w.mesh.scale.setScalar(0.8 + k * 0.5);
-      w.mesh.children[0].rotation.z += dt * 3;
-      // the rolling wave also affects enemies it touches (before reaching the end)
-      const wr = WAYNE_WAVE_HIT_R * TILE;
+    w.time += dt;
+    w.mat.uniforms.uTime.value = w.time;
+
+    if(w.state === 'travel'){
+      w.dist = Math.min(w.len, w.dist + (w.len / WAYNE_WAVE_TRAVEL) * dt);
+      w.mat.uniforms.uHead.value = w.dist;
+      pathPointAt(Math.max(0, w.len - w.dist), w.crest.position); w.crest.position.y = 0.14;
+      const pulse = 0.9 + Math.sin(w.time*14)*0.1;
+      w.crest.scale.setScalar(pulse);
+      // the river hits everything it sweeps over
       for(const e of [...enemies]){
         if(e.dead) continue;
-        const d = Math.hypot(e.holder.position.x - w.mesh.position.x, e.holder.position.z - w.mesh.position.z);
-        if(d > wr) continue;
+        const pd = enemyPathDist(e);
+        if(pd > w.dist + 0.35) continue;
         damageEnemy(e, w.dps * dt * 0.6);
         if(e.dead) continue;
         slideEnemyBack(e, WAYNE_WAVE_PUSH_RATE * dt * 0.5);
-        if(Math.random() < dt * 5){
-          burst(e.holder.position.x, 0.6, e.holder.position.z, 0x8fe6ff, 2, 0.8);
-        }
+        if(Math.random() < dt * 4) splashAt(e.holder.position.x, e.holder.position.z, 2);
+      }
+      if(Math.random() < dt * 22){
+        splashAt(w.crest.position.x, w.crest.position.z, 1);
       }
       if(w.dist >= w.len){
+        w.state = 'surge';
         w.surge = WAYNE_WAVE_SURGE_T;
-        burst(w.mesh.position.x, 0.5, w.mesh.position.z, 0x8fe6ff, 22, 2.6);
+        w.mat.uniforms.uSurge.value = 1;
+        splashAt(w.crest.position.x, w.crest.position.z, 26);
         shake(0.2);
         SFX.beam();
       }
-    } else {
+    } else if(w.state === 'surge'){
       w.surge -= dt;
-      const pulse = 0.85 + Math.sin(elapsed * 10) * 0.15;
-      w.mesh.scale.setScalar(1.35 * pulse);
-      w.mesh.children[0].material.opacity = 0.75 * pulse;
-      w.mesh.children[2].material.opacity = 0.30 * pulse;
-      // surge: everyone on the path gets pushed back + damaged
+      const pulse = 0.85 + Math.sin(w.time*10)*0.15;
+      w.crest.scale.setScalar(1.3 * pulse);
+      w.crest.material.opacity = 0.55 + 0.35*pulse;
+      w.mat.uniforms.uSurge.value = 0.6 + 0.4*pulse;
       for(const e of [...enemies]){
         if(e.dead) continue;
         damageEnemy(e, w.dps * dt);
         if(e.dead) continue;
         slideEnemyBack(e, WAYNE_WAVE_PUSH_RATE * dt);
-        if(Math.random() < dt * 4){
-          burst(e.holder.position.x, 0.6, e.holder.position.z, 0x8fe6ff, 2, 0.8);
-        }
+        if(Math.random() < dt * 4) splashAt(e.holder.position.x, e.holder.position.z, 2);
       }
-      if(w.surge <= 0){
+      if(Math.random() < dt * 18) splashAt(w.crest.position.x, w.crest.position.z, 1);
+      if(w.surge <= 0){ w.state = 'fade'; w.fade = 1; }
+    } else {
+      // fade out after the surge
+      w.fade -= dt * 2.2;
+      w.mat.uniforms.uFade.value = Math.max(0, w.fade);
+      w.crest.material.opacity = Math.max(0, w.fade * 0.9);
+      if(w.fade <= 0){
         scene.remove(w.mesh);
+        scene.remove(w.crest);
+        w.mesh.geometry.dispose(); w.mesh.material.dispose();
+        w.crest.geometry.dispose(); w.crest.material.dispose();
         waterWaves.splice(i,1);
       }
     }
