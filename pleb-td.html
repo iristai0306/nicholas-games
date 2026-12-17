@@ -1329,7 +1329,7 @@ const WAYNE_PATHS = {
   power: { key:"power", name:"WIND",  col:0xcfe9ff, dmg:1.12, rate:1.05, rng:1.02, push:0.55,
            desc:"Blows enemies back (stronger per level) + gust blast every 4s" },
   rapid: { key:"rapid", name:"WATER", col:0x5fd0ff, dmg:1.15, rate:1.25, rng:1.10, slow:0.88,
-           desc:"Continuous water beam — big slow + steady damage" },
+           desc:"Continuous water beam, plus a wave from the base every 7s that pushes and damages" },
   reach: { key:"reach", name:"FIRE",  col:0xff7a2a, dmg:1.45, rate:1.00, rng:1.00,
            desc:"More damage. Fireballs + a separate burn beam" }
 };
@@ -3472,6 +3472,94 @@ function updateWayneWaterBeam(t, dt){
     burst(target.holder.position.x, 0.8, target.holder.position.z, 0x5fd0ff, 3, 0.9);
   }
 }
+// ---- WATER path: big water wave launched from the base --------------
+// Every 7s a wave rolls from the base down the whole path. Once it reaches the
+// end it surging for 3 seconds: pushes EVERY enemy backwards and deals damage.
+const WAYNE_WAVE_EVERY = 7.0;        // seconds between waves
+const WAYNE_WAVE_TRAVEL = 2.2;       // seconds to roll from base to path end
+const WAYNE_WAVE_SURGE_T = 3.0;      // seconds of push+damage once it reaches the end
+const WAYNE_WAVE_PUSH_RATE = 1.5;    // tiles per second pushed back during the surge
+const WAYNE_WAVE_DMG_MUL = 0.5;      // surge dps as a share of tower dmg*rate
+const waterWaves = [];
+
+function pathTotalLen(){
+  let L = 0;
+  for(let i=0;i<WAYPOINTS.length-1;i++){
+    L += Math.hypot(WAYPOINTS[i+1].x-WAYPOINTS[i].x, WAYPOINTS[i+1].z-WAYPOINTS[i].z);
+  }
+  return L;
+}
+function pathPointAt(dist, out){
+  let rem = dist;
+  for(let i=0;i<WAYPOINTS.length-1;i++){
+    const a = WAYPOINTS[i], b = WAYPOINTS[i+1];
+    const seg = Math.hypot(b.x-a.x, b.z-a.z);
+    if(rem <= seg && seg > 0){
+      const k = rem/seg;
+      return out.set(a.x + (b.x-a.x)*k, 0.26, a.z + (b.z-a.z)*k);
+    }
+    rem -= seg;
+  }
+  const last = WAYPOINTS[WAYPOINTS.length-1];
+  return out.set(last.x, 0.26, last.z);
+}
+function spawnWaterWave(t){
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.17, 8, 30),
+    new THREE.MeshBasicMaterial({color:0x5fd0ff, transparent:true, opacity:0.75}));
+  ring.rotation.x = Math.PI/2;
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.08, 8, 24),
+    new THREE.MeshBasicMaterial({color:0xd6f4ff, transparent:true, opacity:0.8}));
+  ring2.rotation.x = Math.PI/2; ring2.position.y = 0.08;
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.92, 28),
+    new THREE.MeshBasicMaterial({color:0x8fe6ff, transparent:true, opacity:0.24, side:THREE.DoubleSide, depthWrite:false}));
+  disc.rotation.x = -Math.PI/2; disc.position.y = -0.04;
+  g.add(ring); g.add(ring2); g.add(disc);
+  pathPointAt(0, g.position);
+  scene.add(g);
+  waterWaves.push({ mesh:g, dist:0, len:pathTotalLen(), surge:0,
+    dps: t.def.dmg * t.def.rate * WAYNE_WAVE_DMG_MUL * ADMIN.rateMul });
+}
+function updateWaterWaves(dt){
+  for(let i=waterWaves.length-1;i>=0;i--){
+    const w = waterWaves[i];
+    if(w.surge <= 0){
+      // rolling down the path from the base
+      w.dist += (w.len / WAYNE_WAVE_TRAVEL) * dt;
+      pathPointAt(Math.min(w.dist, w.len), w.mesh.position);
+      const k = Math.min(1, w.dist / Math.max(w.len, 0.01));
+      w.mesh.scale.setScalar(0.8 + k * 0.5);
+      w.mesh.children[0].rotation.z += dt * 3;
+      if(w.dist >= w.len){
+        w.surge = WAYNE_WAVE_SURGE_T;
+        burst(w.mesh.position.x, 0.5, w.mesh.position.z, 0x8fe6ff, 22, 2.6);
+        shake(0.2);
+        SFX.beam();
+      }
+    } else {
+      w.surge -= dt;
+      const pulse = 0.85 + Math.sin(elapsed * 10) * 0.15;
+      w.mesh.scale.setScalar(1.35 * pulse);
+      w.mesh.children[0].material.opacity = 0.75 * pulse;
+      w.mesh.children[2].material.opacity = 0.30 * pulse;
+      // surge: everyone on the path gets pushed back + damaged
+      for(const e of [...enemies]){
+        if(e.dead) continue;
+        damageEnemy(e, w.dps * dt);
+        if(e.dead) continue;
+        slideEnemyBack(e, WAYNE_WAVE_PUSH_RATE * dt);
+        if(Math.random() < dt * 4){
+          burst(e.holder.position.x, 0.6, e.holder.position.z, 0x8fe6ff, 2, 0.8);
+        }
+      }
+      if(w.surge <= 0){
+        scene.remove(w.mesh);
+        waterWaves.splice(i,1);
+      }
+    }
+  }
+}
+
 // FIRE — a separate continuous fire beam (short FIXED range) that burns.
 // FIRE — a WIDE continuous fire beam (fixed short range) that PIERCES:
 // it hits every enemy along the line up to its full range.
@@ -3974,10 +4062,9 @@ function applyBurn(e, dps, time){
   floatText(e.holder.position, "BURN", "#ff9a35");
 }
 // WIND knockback: shove the enemy backwards along the path by (tiles).
-function pushBackEnemy(e, tiles){
+// Silent version (no particles) — used by the WATER wave surge too.
+function slideEnemyBack(e, tiles){
   if(!e || e.dead) return;
-  // bosses resist most of the knockback
-  if(e.type === "boss") tiles *= (1 - WAYNE_WIND_BOSS_RESIST);
   let dist = tiles * TILE;
   let guard = 0;
   const pos = e.holder.position;
@@ -3996,7 +4083,13 @@ function pushBackEnemy(e, tiles){
       dist = 0;
     }
   }
-  burst(pos.x, 0.6, pos.z, 0xcfe9ff, 6, 1.1);
+}
+function pushBackEnemy(e, tiles){
+  if(!e || e.dead) return;
+  // bosses resist most of the knockback
+  if(e.type === "boss") tiles *= (1 - WAYNE_WIND_BOSS_RESIST);
+  slideEnemyBack(e, tiles);
+  burst(e.holder.position.x, 0.6, e.holder.position.z, 0xcfe9ff, 6, 1.1);
 }
 
 function killEnemy(e){
@@ -4483,6 +4576,12 @@ function update(dt){
     // WAYNE paths: WATER = continuous water beam (no shots);
     // FIRE = normal fireball attack PLUS a separate fire beam.
     if(t.def.waynePath === "rapid"){
+      // every 7s launch a water wave from the base
+      t.waveCool = (t.waveCool === undefined ? WAYNE_WAVE_EVERY : t.waveCool) - dt;
+      if(t.waveCool <= 0){
+        t.waveCool = WAYNE_WAVE_EVERY;
+        spawnWaterWave(t);
+      }
       updateWayneWaterBeam(t, dt);
       continue;
     }
@@ -4522,6 +4621,9 @@ function update(dt){
 
   // ---- falling nukes (NUKE path)
   updateNukes(dt);
+
+  // ---- water waves (WATER path)
+  updateWaterWaves(dt);
 
   // ---- projectiles
   for(let i=projectiles.length-1;i>=0;i--){
@@ -5100,7 +5202,7 @@ function effectText(def){
   if(def.proj === "beam") return "Hitscan";
   if(def.proj === "beamc") return "Continuous beam";
   if(def.waynePath === "power") return "Knockback + gust blast";
-  if(def.waynePath === "rapid") return "Water beam · heavy slow";
+  if(def.waynePath === "rapid") return "Water beam + wave every 7s";
   if(def.waynePath === "reach") return "Fireballs + fire beam";
   return "Single target";
 }
@@ -5733,6 +5835,7 @@ function startGame(){
   projectiles.forEach(p=>scene.remove(p.mesh)); projectiles.length = 0;
   flameZones.forEach(fz=>{ scene.remove(fz.mesh); fz.mesh.geometry.dispose(); fz.mesh.material.dispose(); }); flameZones.length = 0;
   nukes.forEach(n=>scene.remove(n.mesh)); nukes.length = 0;
+  waterWaves.forEach(w=>scene.remove(w.mesh)); waterWaves.length = 0;
   fx.forEach(f=>scene.remove(f.mesh)); fx.length = 0;
   floaters.forEach(f=>scene.remove(f.spr)); floaters.length = 0;
   pads.forEach(p=>{ p.tower = null; p.ring.material.opacity = 0.42; });
