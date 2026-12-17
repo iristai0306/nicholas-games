@@ -1144,6 +1144,7 @@ document.querySelectorAll('.panel').forEach(p => p.addEventListener('click', e =
 
 /* keyboard */
 addEventListener('keydown', e => {
+  if(inWorld) return;   // in-world keys belong to the player, not the menu
   const panelsOpen = [...document.querySelectorAll('.panel.open')].length > 0;
   if(e.key === 'Escape'){
     if(panelsOpen) closePanels(); else if(document.pointerLockElement) document.exitPointerLock();
@@ -1207,13 +1208,37 @@ function enterWorld(mode){
   player.pos.set(0, 1.75, 34);
   player.vel.set(0,0,0);
   player.yaw = 0;
+  player.pitch = -0.02;
+  player.face = Math.PI;
+  player.jumpH = 0; player.vy = 0; player.air = false; player.landT = 0; player.turnRate = 0;
 
   if(hero.obj){
     hero.obj.visible = true;
     hero.obj.position.set(0, 0, 34);
   }
   showPause(true);
+  if(matchMedia('(pointer: coarse)').matches) ensureJumpBtn().style.display = 'block';
+  showMoveHint();
   toast(CUSTOM.name ? CUSTOM.name.toUpperCase() : 'DRIFTER');
+}
+
+/* ---- tiny controls hint that fades after a few seconds ---- */
+function showMoveHint(){
+  let el = document.getElementById('moveHint');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'moveHint';
+    el.textContent = 'WASD MOVE · SHIFT SPRINT · SPACE JUMP · DRAG TO LOOK';
+    el.style.cssText = 'position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:9;'+
+      'font-family:Orbitron,sans-serif;font-size:10px;letter-spacing:2px;color:rgba(210,245,255,.85);'+
+      'padding:8px 16px;background:rgba(5,10,20,.55);border:1px solid rgba(0,200,255,.3);border-radius:6px;'+
+      'transition:opacity .8s;pointer-events:none;white-space:nowrap;';
+    document.body.appendChild(el);
+  }
+  el.style.display = 'block';
+  el.style.opacity = '1';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.opacity = '0'; setTimeout(() => { el.style.display = 'none'; }, 900); }, 6000);
 }
 
 /* ---- pause button, top-centre, back to the title screen ---- */
@@ -1239,6 +1264,8 @@ function leaveWorld(){
   inWorld = false;
   window.__inWorld = false;
   showPause(false);
+  if(jumpBtnEl) jumpBtnEl.style.display = 'none';
+  const mh = document.getElementById('moveHint'); if(mh) mh.style.display = 'none';
 
   cityGroup.visible = false;
   ground.visible    = false;
@@ -1255,6 +1282,7 @@ function leaveWorld(){
 
   player.pos.set(0, 1.75, 34);
   player.vel.set(0,0,0);
+  player.jumpH = 0; player.vy = 0; player.air = false; player.landT = 0;
   openMenuUI();
 }
 
@@ -1439,14 +1467,50 @@ applyAllSettings();
 const player = {
   pos: new THREE.Vector3(0, 1.75, 34),
   vel: new THREE.Vector3(),
-  yaw: 0,                // facing -Z: down the avenue toward VAEL TOWER + the rift gate
+  yaw: 0,                // camera orbit yaw (0 = looking down the avenue, -Z)
   pitch: -0.02,
+  face: Math.PI,         // model rotation (mesh forward = +Z) — start facing -Z
+  turnRate: 0,
   bobT: 0,
+  jumpH: 0, vy: 0, air: false, jumpHold: false, landT: 0,
+  dustT: 0,
   speed: 7.5, sprint: 13.5, height: 1.75
 };
+const PHYS = {
+  accel: 44,      // ground acceleration units/s^2
+  decel: 40,      // ground friction when no input
+  airAccel: 12,   // steering in the air
+  gravity: 30,
+  jumpV: 10.6,
+  jumpCut: 0.45,  // releasing JUMP early cuts the rise
+};
 const keys = Object.create(null);
-addEventListener('keydown', e => { keys[e.code] = true; });
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if(inWorld && ['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+});
 addEventListener('keyup',   e => { keys[e.code] = false; });
+
+/* ---- camera look (mouse drag + touch drag on the right half) ---- */
+let lookDrag = null;
+function applyLook(dx, dy){
+  if(!inWorld) return;
+  const s = (CFG.sensitivity || 100) / 100 * 0.0026;
+  player.yaw -= dx * s;
+  player.pitch = Math.max(-0.42, Math.min(1.0, player.pitch + dy * s));
+}
+canvas.addEventListener('pointerdown', e => {
+  if(!inWorld || e.pointerType === 'touch') return;
+  lookDrag = { x: e.clientX, y: e.clientY };
+  try { canvas.setPointerCapture(e.pointerId); } catch(_){}
+});
+canvas.addEventListener('pointermove', e => {
+  if(!lookDrag || e.pointerType === 'touch') return;
+  applyLook(e.clientX - lookDrag.x, e.clientY - lookDrag.y);
+  lookDrag.x = e.clientX; lookDrag.y = e.clientY;
+});
+canvas.addEventListener('pointerup', () => { lookDrag = null; });
+canvas.addEventListener('pointercancel', () => { lookDrag = null; });
 
 /* =========================================================
    10b. YOUR CHARACTER  (built in the customiser)
@@ -1539,7 +1603,10 @@ addEventListener('touchmove', e => {
       touchMove.dx = t.clientX - touchMove.x;
       touchMove.dy = t.clientY - touchMove.y;
     }
-    // look-around disabled in this menu
+    if(touchLook && t.identifier === touchLook.id){
+      applyLook((t.clientX - touchLook.x) * 1.5, (t.clientY - touchLook.y) * 1.5);
+      touchLook.x = t.clientX; touchLook.y = t.clientY;
+    }
   }
 }, { passive:true });
 addEventListener('touchend', e => {
@@ -1549,16 +1616,69 @@ addEventListener('touchend', e => {
   }
 }, { passive:true });
 
+/* ---- dust puffs (footsteps / landing) ---- */
+const dustParts = [];
+const dustGeo = new THREE.SphereGeometry(0.06, 5, 4);
+function spawnDust(x, z, n, up){
+  for(let i=0;i<n;i++){
+    const m = new THREE.Mesh(dustGeo, new THREE.MeshBasicMaterial({
+      color: 0x9dc7e0, transparent: true, opacity: 0.5 }));
+    const a = Math.random()*Math.PI*2, r = 0.1 + Math.random()*0.25;
+    m.position.set(x + Math.cos(a)*r, 0.08, z + Math.sin(a)*r);
+    m.userData = { vx: Math.cos(a)*(0.6+Math.random()*1.2), vy: (up||1.2)*(0.5+Math.random()),
+                   vz: Math.sin(a)*(0.6+Math.random()*1.2), age:0, life:0.45+Math.random()*0.3 };
+    scene.add(m); dustParts.push(m);
+  }
+}
+function updateDust(dt){
+  for(let i=dustParts.length-1;i>=0;i--){
+    const m = dustParts[i], u = m.userData;
+    u.age += dt;
+    m.position.x += u.vx*dt; m.position.y += u.vy*dt; m.position.z += u.vz*dt;
+    u.vy -= 2.5*dt; u.vx *= (1 - dt*2.2); u.vz *= (1 - dt*2.2);
+    const k = u.age / u.life;
+    m.material.opacity = Math.max(0, 0.5*(1-k));
+    m.scale.setScalar(0.7 + k*1.6);
+    if(u.age >= u.life){ scene.remove(m); m.material.dispose(); dustParts.splice(i,1); }
+  }
+}
+
+/* ---- touch JUMP button (shown in-world on touch devices) ---- */
+let jumpBtnEl = null;
+function ensureJumpBtn(){
+  if(jumpBtnEl) return jumpBtnEl;
+  jumpBtnEl = document.createElement('div');
+  jumpBtnEl.textContent = 'JUMP';
+  jumpBtnEl.style.cssText = 'position:fixed;right:22px;bottom:26px;z-index:9;display:none;'+
+    'padding:16px 22px;border-radius:50%;font-family:Orbitron,sans-serif;font-weight:700;font-size:11px;'+
+    'letter-spacing:2px;color:rgba(255,255,255,.85);background:rgba(5,12,22,.6);'+
+    'border:1px solid rgba(0,229,255,.45);user-select:none;-webkit-user-select:none;touch-action:none;';
+  jumpBtnEl.addEventListener('touchstart', e => {
+    e.preventDefault(); keys['Space'] = true;
+    setTimeout(() => { keys['Space'] = false; }, 180);
+  }, { passive:false });
+  document.body.appendChild(jumpBtnEl);
+  return jumpBtnEl;
+}
+
 /* =========================================================
    11. LOOP
    ========================================================= */
 const clock = new THREE.Clock();
 const tmpF = new THREE.Vector3(), tmpR = new THREE.Vector3();
 
+function moveToward(v, tx, tz, maxDelta){
+  const dx = tx - v.x, dz = tz - v.z;
+  const d = Math.hypot(dx, dz);
+  if(d <= maxDelta || d < 1e-5){ v.x = tx; v.z = tz; return; }
+  v.x += dx / d * maxDelta;
+  v.z += dz / d * maxDelta;
+}
+
 function updatePlayer(dt){
-  // --- desired direction (camera-relative, correct right-vector) ---
+  // --- desired direction (camera-relative) ---
   tmpF.set(Math.sin(player.yaw), 0, Math.cos(player.yaw)).normalize().negate();
-  tmpR.set(-tmpF.z, 0, tmpF.x);   // right = (fwd.z, 0, -fwd.x) -> sign-corrected
+  tmpR.set(-tmpF.z, 0, tmpF.x);   // right vector
 
   let ix = 0, iz = 0;
   if(keys['KeyW'] || keys['ArrowUp'])    iz += 1;
@@ -1566,33 +1686,76 @@ function updatePlayer(dt){
   if(keys['KeyD'] || keys['ArrowRight']) ix += 1;
   if(keys['KeyA'] || keys['ArrowLeft'])  ix -= 1;
 
-  // touch movement
+  // touch movement (analog stick)
   if(touchMove){
-    const dead = 12;
     iz += -touchMove.dy / 90;
     ix +=  touchMove.dx / 90;
-    if(Math.abs(touchMove.dy) < dead) iz = iz;
+  }
+  let moveMag = Math.min(1, Math.hypot(ix, iz));
+  if(moveMag < 0.12) moveMag = 0;        // deadzone
+
+  let dxDir = 0, dzDir = 0;
+  if(moveMag > 0){
+    const n = Math.hypot(ix, iz) || 1;
+    const nx = ix / n, nz = iz / n;
+    dxDir = tmpF.x * nz + tmpR.x * nx;
+    dzDir = tmpF.z * nz + tmpR.z * nx;
   }
 
-  const want = tmpF.clone().multiplyScalar(iz).add(tmpR.clone().multiplyScalar(ix));
-  if(want.lengthSq() > 0) want.normalize();
-
   const sprint = keys['ShiftLeft'] || keys['ShiftRight'];
-  const speed  = sprint ? player.sprint : player.speed;   // locked — no speed cheating
+  const baseSpeed = sprint ? player.sprint : player.speed;
 
-  player.vel.lerp(want.multiplyScalar(speed), 1 - Math.pow(0.0015, dt));
+  // --- slope: going uphill slows you, downhill speeds you up a touch ---
+  let slopeMul = 1;
+  if(moveMag > 0 && !player.air){
+    const ax = player.pos.x + dxDir * 0.9, az = player.pos.z + dzDir * 0.9;
+    const dh = groundHeight(ax, az) - groundHeight(player.pos.x, player.pos.z);
+    slopeMul = Math.max(0.55, Math.min(1.18, 1 - dh * 1.1));
+  }
+  const speed = baseSpeed * slopeMul * moveMag;
+
+  // --- jump / gravity ---
+  if(!player.air && keys['Space']){
+    player.air = true; player.jumpH = 0; player.vy = PHYS.jumpV; player.jumpHold = true;
+    spawnDust(player.pos.x, player.pos.z, 7, 1.4);
+  }
+  if(player.jumpHold && !keys['Space'] && player.vy > 2.2){
+    player.vy *= PHYS.jumpCut; player.jumpHold = false;
+  }
+  if(player.air){
+    player.vy -= PHYS.gravity * dt;
+    player.jumpH += player.vy * dt;
+    if(player.jumpH <= 0){
+      player.jumpH = 0; player.vy = 0; player.air = false; player.jumpHold = false;
+      player.landT = 1;
+      spawnDust(player.pos.x, player.pos.z, 10, 1.1);
+    }
+  }
+
+  // --- horizontal physics: accelerate toward the want velocity, slide to stop ---
+  const tvx = dxDir * speed, tvz = dzDir * speed;
+  if(player.air){
+    moveToward(player.vel, tvx, tvz, PHYS.airAccel * dt);
+  } else if(moveMag > 0){
+    moveToward(player.vel, tvx, tvz, PHYS.accel * dt);
+  } else {
+    moveToward(player.vel, 0, 0, PHYS.decel * dt);
+  }
 
   // integrate
   const next = player.pos.clone().addScaledVector(player.vel, dt);
 
-  // --- collision with towers (cheap circle push-out) ---
+  // --- collision with towers: push out + slide along the surface ---
   for(const c of colliders){
-    const dx = next.x - c.x, dz = next.z - c.z;
-    const d2 = dx*dx + dz*dz, rr = c.r + 0.7;
+    const cx = next.x - c.x, cz = next.z - c.z;
+    const rr = c.r + 0.7;
+    const d2 = cx*cx + cz*cz;
     if(d2 < rr*rr && d2 > 1e-6){
-      const d = Math.sqrt(d2), push = rr - d;
-      next.x += (dx/d) * push;
-      next.z += (dz/d) * push;
+      const d = Math.sqrt(d2), nx = cx/d, nz = cz/d;
+      next.x += nx * (rr - d);
+      next.z += nz * (rr - d);
+      const vn = player.vel.x*nx + player.vel.z*nz;
+      if(vn < 0){ player.vel.x -= vn*nx; player.vel.z -= vn*nz; }
     }
   }
 
@@ -1600,23 +1763,53 @@ function updatePlayer(dt){
   next.x = Math.max(-118, Math.min(118, next.x));
   next.z = Math.max(-118, Math.min(118, next.z));
 
-  // --- ground follow ---
-  const groundY = 1.75 + Math.max(0, groundHeight(next.x, next.z));
+  // --- ground follow (eye height = body height + ground + jump) ---
+  const gh = Math.max(0, groundHeight(next.x, next.z));
   player.pos.x = next.x; player.pos.z = next.z;
-  player.pos.y += (groundY - player.pos.y) * Math.min(1, dt*8);
+  const eyeY = player.height + gh + player.jumpH;
+  player.pos.y += (eyeY - player.pos.y) * Math.min(1, dt*14);
 
-  // --- head bob ---
-  const moving = player.vel.length() > 0.6;
+  // --- face the direction you're actually moving (mesh forward = +Z) ---
+  const spd = Math.hypot(player.vel.x, player.vel.z);
+  if(spd > 0.4){
+    const wantFace = Math.atan2(player.vel.x, player.vel.z);
+    let dA = wantFace - player.face;
+    while(dA > Math.PI) dA -= Math.PI*2;
+    while(dA < -Math.PI) dA += Math.PI*2;
+    player.face += dA * Math.min(1, dt * 11);
+    player.turnRate = dA;
+  } else {
+    player.turnRate *= Math.max(0, 1 - dt*6);
+  }
+
+  // --- head bob & footstep dust ---
+  const moving = spd > 0.6;
   player.bobT += dt * (sprint ? 13 : 9) * (moving ? 1 : 0.2);
-  const bob = (CFG.headBob && moving) ? Math.sin(player.bobT) * (sprint ? 0.055 : 0.032) : 0;
+  const bob = (CFG.headBob && moving && !player.air) ? Math.sin(player.bobT) * (sprint ? 0.055 : 0.032) : 0;
+  if(moving && !player.air){
+    player.dustT -= dt;
+    if(player.dustT <= 0){ player.dustT = sprint ? 0.11 : 0.19; spawnDust(player.pos.x, player.pos.z, sprint ? 3 : 2, 0.8); }
+  }
+
+  // --- landing squash / lean ---
+  player.landT = Math.max(0, player.landT - dt*5);
 
   // --- drive the character rig (third person) ---
   if(THIRD && hero.obj){
-    hero.obj.position.set(player.pos.x, hero.obj.position.y, player.pos.z);
-    hero.obj.position.y += (groundHeight(player.pos.x, player.pos.z) - hero.obj.position.y) * Math.min(1, dt*10);
-    hero.obj.rotation.y = player.yaw;
+    hero.obj.position.x = player.pos.x;
+    hero.obj.position.z = player.pos.z;
+    hero.obj.position.y += ((gh + player.jumpH) - hero.obj.position.y) * Math.min(1, dt*16);
+    hero.obj.rotation.order = 'YXZ';
+    hero.obj.rotation.y = player.face;
+    // lean into motion + turn roll
+    const leanX = -Math.min(0.16, spd / player.sprint * 0.16) * (sprint ? 1 : 0.6);
+    hero.obj.rotation.x += (leanX - hero.obj.rotation.x) * Math.min(1, dt*8);
+    const roll = Math.max(-0.20, Math.min(0.20, -player.turnRate * 0.35)) * Math.min(1, spd / player.speed);
+    hero.obj.rotation.z += (roll - hero.obj.rotation.z) * Math.min(1, dt*8);
+    // landing squash
+    const sy = 1 - player.landT * 0.16, sxz = 1 + player.landT * 0.07;
+    hero.obj.scale.set(sxz, sy, sxz);
 
-    const spd = player.vel.length();
     if(sprint && spd > 2) heroPlay('Run');
     else if(spd > 0.6) heroPlay('Walk');
     else heroPlay('Idle');
@@ -1644,6 +1837,12 @@ function updatePlayer(dt){
     camera.position.y += (ty - camera.position.y) * Math.min(1, dt*9);
     camera.position.z += (tz - camera.position.z) * Math.min(1, dt*9);
     camera.lookAt(player.pos.x, player.pos.y + 1.15, player.pos.z);
+    // sprint FOV kick
+    const fovT = CFG.fov + ((sprint && spd > 6) ? 5.5 : 0);
+    if(Math.abs(camera.fov - fovT) > 0.05){
+      camera.fov += (fovT - camera.fov) * Math.min(1, dt*4);
+      camera.updateProjectionMatrix();
+    }
   } else {
     camera.position.set(player.pos.x + sh, player.pos.y + bob + sh*0.6, player.pos.z);
     camera.rotation.order = 'YXZ';
@@ -1716,6 +1915,7 @@ function animate(){
   }
 
   updatePlayer(dt);
+  updateDust(dt);
 
   // glitch decay
   const g = distortMat.uniforms.uGlitch.value;
@@ -1934,8 +2134,12 @@ window.DISTORTED = {
                    pos: hero.obj ? hero.obj.position.toArray().map(n => +n.toFixed(2)) : null,
                    name: CUSTOM.name }; },
   state(){ return { entered: !!window.__entered, pos: player.pos.toArray().map(n=>+n.toFixed(2)),
-                     yaw:+player.yaw.toFixed(3), selected, items: items.length,
+                     yaw:+player.yaw.toFixed(3), face:+player.face.toFixed(3),
+                     pitch:+player.pitch.toFixed(3), vel: player.vel.toArray().map(n=>+n.toFixed(2)),
+                     air: player.air, jumpH:+player.jumpH.toFixed(2),
+                     selected, items: items.length,
                      towers: TOWER_DATA.length, readystate: !!window.__DISTORTED_READY }; },
+  look(dx, dy){ applyLook(dx, dy); },
   press(code, ms=600){ keys[code] = true; setTimeout(() => keys[code] = false, ms); },
   testMove(){
     const before = player.pos.clone();
