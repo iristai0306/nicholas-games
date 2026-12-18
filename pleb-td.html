@@ -141,6 +141,21 @@
   .boardFoot{margin-top:9px;font-size:10.5px;color:#7f9dbb;text-align:center;line-height:1.4}
   .boardActions{display:flex;gap:7px}
   .boardActions .big{flex:1 1 0;margin-top:10px}
+  .clubStatus{margin:10px 0 8px;font-size:11.5px;font-weight:800;letter-spacing:.3px;color:#cfe6ff;line-height:1.45}
+  .clubForm{display:flex;gap:6px;margin-bottom:10px}
+  .clubInput{flex:1 1 auto;min-width:0;background:rgba(10,20,32,.9);border:1px solid rgba(120,190,255,.32);
+    border-radius:9px;padding:10px 11px;color:#e6f3ff;font-family:inherit;font-weight:800;font-size:12px;
+    letter-spacing:1px;text-transform:uppercase;outline:none}
+  .clubInput.tag{flex:0 0 62px;text-align:center}
+  .clubForm .big{flex:0 0 auto;margin-top:0;padding:10px 12px;font-size:11px}
+  .clubListHead{font-size:9.5px;font-weight:900;letter-spacing:1.4px;color:#7f9dbb;margin:2px 0 6px}
+  .clubJoinRow{flex:0 0 auto;background:rgba(95,200,255,.18);border:1px solid rgba(120,190,255,.4);
+    border-radius:8px;color:#cfeaff;font-family:inherit;font-weight:900;font-size:9.5px;letter-spacing:.8px;
+    padding:6px 9px;cursor:pointer}
+  .profClub{margin:2px 16px 8px;font-size:10.5px;font-weight:800;letter-spacing:.6px;color:#9dbbd8}
+  .clubTag{font-style:normal;color:#8fe6ff;font-weight:900;letter-spacing:.6px}
+  .clubMini{background:rgba(95,200,255,.16);border:1px solid rgba(120,190,255,.4);border-radius:7px;
+    color:#cfeaff;font-family:inherit;font-weight:900;font-size:9px;letter-spacing:.6px;padding:4px 8px;cursor:pointer}
   /* ---------- admin / testing ---------- */
   .edgeTab.adm{color:#ffb36b}
   .edgeTab.adm::before{background:#ffb36b}
@@ -880,6 +895,7 @@
       <button class="edgeTab s2" id="martBtn2" type="button">MART</button>
       <button class="edgeTab" id="profBtn" type="button"><span class="avatar" id="profMenuAv">P</span>PROFILE</button>
       <button class="edgeTab" id="boardBtn" type="button">LEADERBOARD</button>
+      <button class="edgeTab" id="clubBtn" type="button">CLUBS</button>
       <button class="edgeTab adm" id="adminBtn" type="button">ADMIN</button>
       <button class="edgeTab s3" id="howBtn" type="button">HOW TO PLAY</button>
     </div>
@@ -953,6 +969,25 @@
     <div class="boardActions">
       <button class="big alt" id="boardRefresh">REFRESH</button>
       <button class="big alt" id="boardClose">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<div class="ov hide" id="ovClub">
+  <div class="panel board">
+    <h2>CLUBS</h2>
+    <div class="clubStatus" id="clubStatus">No club yet.</div>
+    <div class="clubForm">
+      <input id="clubName" class="clubInput" maxlength="16" placeholder="CLUB NAME" spellcheck="false" autocomplete="off">
+      <input id="clubTag" class="clubInput tag" maxlength="3" placeholder="TAG" spellcheck="false" autocomplete="off">
+      <button class="big" id="clubJoinBtn" type="button">CREATE CLUB</button>
+    </div>
+    <div class="clubListHead">TOP CLUBS</div>
+    <div class="boardList" id="clubList"></div>
+    <div class="boardFoot" id="clubFoot"></div>
+    <div class="boardActions">
+      <button class="big alt" id="clubLeaveBtn" type="button" style="display:none">LEAVE CLUB</button>
+      <button class="big alt" id="clubClose" type="button">CLOSE</button>
     </div>
   </div>
 </div>
@@ -1056,6 +1091,7 @@
       </div>
       <button class="rename" id="profRename" type="button">RENAME</button>
     </div>
+    <div class="profClub" id="profClub">NO CLUB · <button class="clubMini" id="profClubBtn" type="button">JOIN A CLUB</button></div>
 
     <div class="profRankCard">
       <div class="rankIcon" id="profRankIcon">I</div>
@@ -1594,9 +1630,11 @@ const BOARDS = {
   endless: { name:"ENDLESS",  sub:"furthest wave in endless", unit:"WAVE",  dir:"max" },
   level:   { name:"LEVEL",    sub:"highest rank reached",     unit:"",      dir:"max" },
   kills:   { name:"KILLS",    sub:"lifetime plebs defeated, all runs added up", unit:"", dir:"max", cumulative:true },
-  blep:    { name:"BLEP",     sub:"most Blep ever earned", unit:"",     dir:"max", cumulative:true }
+  blep:    { name:"BLEP",     sub:"most Blep ever earned", unit:"",     dir:"max", cumulative:true },
+  clubs:   { name:"TOP CLUBS", sub:"clubs ranked by combined member score", unit:"", dir:"max", special:"clubs" }
 };
 const BOARD_ORDER = ["endless","level","kills","blep"];
+const BOARD_EXTRA = ["clubs"];
 const BOARD_MAX = 10;
 let BOARD_TAB = "endless";
 let LEADER = { endless:[], level:[], kills:[], blep:[] };
@@ -1620,7 +1658,8 @@ const MQTT_CFG = {
   // it, so it is required, not just preferred.
   primary: "wss://broker.hivemq.com:8884/mqtt",
   extra: ["wss://broker.emqx.io:8084/mqtt", "wss://test.mosquitto.org:8081/mqtt"],
-  base: "plebtd/v2/boards/"        // <base><cat>/<player>
+  base: "plebtd/v2/boards/",       // <base><cat>/<player>
+  clubBase: "plebtd/v2/clubs/"     // <clubBase><club>/<player>  -> TOP CLUBS sums the rows
 };
 const MQTT_ST = { pool:[], ready:false, connecting:null };
 
@@ -1660,6 +1699,7 @@ function connectBroker(url){
 
 // a retained row arrived from the broker: merge it into the local board
 function onBoardMessage(topic, payload){
+  if(typeof topic === "string" && topic.indexOf(MQTT_CFG.clubBase) === 0){ onClubMessage(topic, payload); return; }
   if(typeof topic !== "string" || topic.indexOf(MQTT_CFG.base) !== 0) return;
   const rest = topic.slice(MQTT_CFG.base.length);
   const slash = rest.indexOf("/");
@@ -1688,6 +1728,7 @@ async function ensureMQTT(){
     if(!primary) throw new Error("primary broker unavailable");
     primary.on("message", onBoardMessage);
     primary.subscribe(MQTT_CFG.base + "+/+", { qos: 1 });
+    primary.subscribe(MQTT_CFG.clubBase + "+/+", { qos: 1 });
     MQTT_ST.pool = [primary];
     MQTT_ST.ready = true;
     // extras are a bonus copy; never required, never block the board
@@ -1696,6 +1737,7 @@ async function ensureMQTT(){
         try{ c._url = url; }catch(e){}
         c.on("message", onBoardMessage);
         c.subscribe(MQTT_CFG.base + "+/+", { qos: 1 });
+        c.subscribe(MQTT_CFG.clubBase + "+/+", { qos: 1 });
         if(!MQTT_ST.pool.includes(c)) MQTT_ST.pool.push(c);
       }).catch(()=>{});
     });
@@ -1780,6 +1822,21 @@ async function cloudSync(){
         }));
       });
     });
+    // club row: one retained topic per member; TOP CLUBS adds up everyone's row
+    if(CLUB.name){
+      ensureMyClubRow();
+      const payload = JSON.stringify({ name: PROF.name || "PLEB", tag: CLUB.tag || "", value: clubPoints(), at: Date.now() });
+      const topic = clubTopic(CLUB.name, PROF.name || "PLEB");
+      conns.forEach(c=>{
+        jobs.push(new Promise(resolve=>{
+          let done = false;
+          const fin = ()=>{ if(!done){ done = true; resolve(); } };
+          try{ c.publish(topic, payload, { retain:true, qos:1 }, ()=>fin()); }
+          catch(e){ fin(); }
+          setTimeout(fin, 4000);
+        }));
+      });
+    }
     await Promise.all(jobs);
     setCloudStatus("ok", jobs.length ? "live — shared with every player" : "live — nothing to post yet");
   }catch(err){
@@ -1921,6 +1978,23 @@ function openProfile(){
   syncProfChrome();
   const r = profRankInfo();
   document.getElementById("profName").textContent = PROF.name;
+  const pcb = document.getElementById("profClub");
+  if(pcb){
+    if(CLUB.name){
+      const tot = clubTotal(CLUB.name);
+      pcb.innerHTML = `CLUB: <b>[${CLUB.tag}] ${CLUB.name}</b> \u00b7 ${fmtShort(tot)} pts \u00b7 ${clubTierName(tot)} `;
+      const cb = document.createElement("button");
+      cb.className = "clubMini"; cb.type = "button"; cb.textContent = "MANAGE";
+      cb.addEventListener("click", ()=>{ SFX.ui(); openClub(); });
+      pcb.appendChild(cb);
+    } else {
+      pcb.innerHTML = "NO CLUB \u00b7 ";
+      const cb = document.createElement("button");
+      cb.className = "clubMini"; cb.type = "button"; cb.textContent = "JOIN A CLUB";
+      cb.addEventListener("click", ()=>{ SFX.ui(); openClub(); });
+      pcb.appendChild(cb);
+    }
+  }
   document.getElementById("profTag").textContent = profTag();
   document.getElementById("profRank").textContent = r.name;
   document.getElementById("profRankIcon").textContent = r.icon;
@@ -1945,12 +2019,234 @@ function closeProfile(){
 }
 
 /* ============================================================
+   CLUBS — pick a club, pool your score, climb TOP CLUBS
+   ============================================================ */
+const CLUB_KEY = "plebtd_club_v1";
+const CLUB_BOARD_KEY = "plebtd_clubboard_v1";
+let CLUB = { name: "", tag: "", joined: 0 };
+// club name -> { playerName: { name, tag, value, at } }  (cloud rows, retained per player)
+let CLUB_ROWS = {};
+
+// Club tier comes from the combined score of every member.
+const CLUB_TIERS = [
+  { min: 0,     name: "LOCAL CLUB",  bonus: 0.00 },
+  { min: 2500,  name: "STREET CLUB", bonus: 0.05 },
+  { min: 10000, name: "CITY CLUB",   bonus: 0.10 },
+  { min: 30000, name: "PRO CLUB",    bonus: 0.15 },
+  { min: 80000, name: "LEGEND CLUB", bonus: 0.25 }
+];
+
+function cleanClubName(v){
+  return String(v || "").toUpperCase().replace(/[^A-Z0-9 _-]/g, "").replace(/\s+/g, " ").trim().slice(0, 16);
+}
+function cleanClubTag(v){
+  return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
+}
+function clubTopic(clubName, player){
+  return MQTT_CFG.clubBase + encodeURIComponent(clubName) + "/" + encodeURIComponent(String(player || "PLEB"));
+}
+function clubPoints(){ return Math.max(0, Math.floor(PROF.bestScore || 0)); }
+
+function loadClub(){
+  try{
+    const raw = localStorage.getItem(CLUB_KEY);
+    if(raw){
+      const j = JSON.parse(raw);
+      CLUB = { name: cleanClubName(j.name), tag: cleanClubTag(j.tag), joined: Number(j.joined) || 0 };
+      if(!CLUB.name) CLUB = { name:"", tag:"", joined:0 };
+    }
+  }catch(e){}
+  loadClubBoard();
+}
+function saveClub(){
+  try{ localStorage.setItem(CLUB_KEY, JSON.stringify(CLUB)); }catch(e){}
+}
+function loadClubBoard(){
+  try{
+    const raw = localStorage.getItem(CLUB_BOARD_KEY);
+    if(raw){
+      const j = JSON.parse(raw);
+      if(j && typeof j === "object") CLUB_ROWS = j;
+    }
+  }catch(e){}
+  if(CLUB.name) ensureMyClubRow();
+}
+function saveClubBoard(){
+  try{ localStorage.setItem(CLUB_BOARD_KEY, JSON.stringify(CLUB_ROWS)); }catch(e){}
+}
+
+// keep my own row in the local aggregate so the board works offline too
+function ensureMyClubRow(){
+  if(!CLUB.name) return;
+  const me = PROF.name || "PLEB";
+  if(!CLUB_ROWS[CLUB.name]) CLUB_ROWS[CLUB.name] = {};
+  CLUB_ROWS[CLUB.name][me] = { name: me, tag: CLUB.tag || "", value: clubPoints(), at: Date.now() };
+}
+
+function clubTotal(name){
+  const m = CLUB_ROWS[name] || {};
+  return Object.keys(m).reduce((s, k)=>s + (Number(m[k].value) || 0), 0);
+}
+function clubMembers(name){ return Object.keys(CLUB_ROWS[name] || {}).length; }
+function clubTierOf(total){
+  let t = CLUB_TIERS[0];
+  for(const x of CLUB_TIERS) if(total >= x.min) t = x;
+  return t;
+}
+function clubTierName(total){ return clubTierOf(total).name; }
+function clubPerk(){
+  if(!CLUB.name) return { tier: CLUB_TIERS[0], bonus: 0, total: 0 };
+  const total = clubTotal(CLUB.name);
+  const tier = clubTierOf(total);
+  return { tier, bonus: tier.bonus, total };
+}
+function clubBoardRows(){
+  ensureMyClubRow();
+  const names = Object.keys(CLUB_ROWS);
+  return names.map(n=>({
+    name: n,
+    tag: (Object.values(CLUB_ROWS[n])[0] || {}).tag || n.slice(0, 3),
+    total: clubTotal(n),
+    members: clubMembers(n)
+  })).sort((a,b)=> b.total - a.total || b.members - a.members).slice(0, BOARD_MAX);
+}
+
+// a retained club row arrived from the broker
+function onClubMessage(topic, payload){
+  if(typeof topic !== "string" || topic.indexOf(MQTT_CFG.clubBase) !== 0) return true;
+  const rest = topic.slice(MQTT_CFG.clubBase.length);
+  const slash = rest.indexOf("/");
+  if(slash < 0) return true;
+  let clubName = "", player = "";
+  try{ clubName = cleanClubName(decodeURIComponent(rest.slice(0, slash))); }catch(e){ return true; }
+  try{ player = decodeURIComponent(rest.slice(slash + 1)); }catch(e){ return true; }
+  if(!clubName || !player) return true;
+  if(!CLUB_ROWS[clubName]) CLUB_ROWS[clubName] = {};
+  const raw = payload.toString();
+  if(!raw){
+    delete CLUB_ROWS[clubName][player];
+    if(!Object.keys(CLUB_ROWS[clubName]).length) delete CLUB_ROWS[clubName];
+  } else {
+    let e = null;
+    try{ e = JSON.parse(raw); }catch(_){ return true; }
+    if(!e || typeof e.value !== "number") return true;
+    CLUB_ROWS[clubName][player] = {
+      name: String(e.name || player).slice(0, 14),
+      tag: cleanClubTag(e.tag),
+      value: Math.max(0, Math.floor(e.value)),
+      at: Number(e.at) || 0
+    };
+  }
+  saveClubBoard();
+  if(typeof renderClubUI === "function") renderClubUI();
+  if(BOARD_TAB === "clubs") renderBoard();
+  return true;
+}
+
+function clearClubRow(clubName){
+  const me = PROF.name || "PLEB";
+  const conns = liveClients();
+  conns.forEach(c=>{ try{ c.publish(clubTopic(clubName, me), "", { retain:true, qos:1 }); }catch(e){} });
+  if(CLUB_ROWS[clubName]){
+    delete CLUB_ROWS[clubName][me];
+    if(!Object.keys(CLUB_ROWS[clubName]).length) delete CLUB_ROWS[clubName];
+  }
+  saveClubBoard();
+}
+
+function joinClub(name, tag, silent){
+  name = cleanClubName(name);
+  if(!name) return false;
+  tag = cleanClubTag(tag) || name.replace(/[^A-Z]/g, "").slice(0, 3) || "CLB";
+  const old = CLUB.name;
+  if(old && old !== name) clearClubRow(old);
+  CLUB = { name, tag, joined: Date.now() };
+  saveClub();
+  ensureMyClubRow();
+  saveClubBoard();
+  renderClubUI();
+  if(BOARD_TAB === "clubs") renderBoard();
+  if(!silent) showTip("CLUB [" + CLUB.tag + "] " + CLUB.name, 1800);
+  cloudSync();
+  return true;
+}
+
+function leaveClub(){
+  if(!CLUB.name) return;
+  clearClubRow(CLUB.name);
+  CLUB = { name:"", tag:"", joined:0 };
+  saveClub();
+  renderClubUI();
+  if(BOARD_TAB === "clubs") renderBoard();
+  showTip("LEFT THE CLUB", 1500);
+  cloudSync();
+}
+
+function renderClubUI(){
+  const st = document.getElementById("clubStatus");
+  const list = document.getElementById("clubList");
+  const foot = document.getElementById("clubFoot");
+  const nameEl = document.getElementById("clubName");
+  const tagEl = document.getElementById("clubTag");
+  const joinBtn = document.getElementById("clubJoinBtn");
+  const leaveBtn = document.getElementById("clubLeaveBtn");
+  if(!st || !list) return;
+  ensureMyClubRow();
+  if(CLUB.name){
+    const total = clubTotal(CLUB.name);
+    const tier = clubTierOf(total);
+    st.innerHTML = `YOUR CLUB: <b>[${CLUB.tag}] ${CLUB.name}</b> \u00b7 ${clubMembers(CLUB.name)} member${clubMembers(CLUB.name) === 1 ? "" : "s"} \u00b7 ${fmtShort(total)} pts \u00b7 <b>${tier.name}</b>` +
+      (tier.bonus ? ` \u00b7 +${Math.round(tier.bonus * 100)}% starting gold` : "");
+    if(nameEl) nameEl.value = CLUB.name;
+    if(tagEl) tagEl.value = CLUB.tag;
+    if(joinBtn) joinBtn.textContent = "SWITCH CLUB";
+    if(leaveBtn) leaveBtn.style.display = "block";
+  } else {
+    st.innerHTML = "No club yet \u2014 start one or join from the list below.";
+    if(joinBtn) joinBtn.textContent = "CREATE CLUB";
+    if(leaveBtn) leaveBtn.style.display = "none";
+  }
+  const rows = clubBoardRows();
+  if(!rows.length){
+    list.innerHTML = `<div class="boardEmpty">No clubs yet. Be the first.</div>`;
+  } else {
+    list.innerHTML = rows.map((c, i)=>{
+      const mine = CLUB.name && c.name === CLUB.name;
+      return `<div class="boardRow${mine ? " me" : ""}">
+        <div class="pos">${i + 1}</div>
+        <div class="bt"><b>[${c.tag}] ${c.name}${mine ? " (you)" : ""}</b><span>${c.members} member${c.members === 1 ? "" : "s"} \u00b7 ${clubTierName(c.total)}</span></div>
+        <div class="val">${fmtShort(c.total)}</div>
+        ${mine ? "" : `<button class="clubJoinRow" data-club="${c.name}" data-tag="${c.tag}" type="button">JOIN</button>`}
+      </div>`;
+    }).join("");
+    list.querySelectorAll(".clubJoinRow").forEach(b=>{
+      b.addEventListener("click", ()=>{ SFX.ui(); joinClub(b.dataset.club, b.dataset.tag); renderClubUI(); });
+    });
+  }
+  if(foot){
+    const p = clubPerk();
+    foot.textContent = "Club score = summed BEST SCORE of every member. Tiers unlock bonus starting gold." +
+      (CLUB.name ? " Your bonus: +" + Math.round(p.bonus * 100) + "%." : "");
+  }
+}
+
+function openClub(){
+  loadClubBoard();
+  renderClubUI();
+  document.getElementById("ovClub").classList.remove("hide");
+}
+function closeClub(){
+  document.getElementById("ovClub").classList.add("hide");
+}
+
+/* ============================================================
    Leaderboard UI
    ============================================================ */
 function fmtVal(cat, v){
   if(cat === "blep") return Math.round(v).toLocaleString();
   if(cat === "kills") return Math.round(v).toLocaleString();
   if(cat === "level") return "LV " + v;
+  if(cat === "clubs") return fmtShort(v);
   return String(v);
 }
 
@@ -1967,12 +2263,12 @@ function renderBoardTabs(){
   const box = document.getElementById("boardTabs");
   if(!box) return;
   box.innerHTML = "";
-  BOARD_ORDER.forEach(k=>{
+  BOARD_ORDER.concat(BOARD_EXTRA).forEach(k=>{
     const b = document.createElement("button");
     b.type = "button";
     b.className = "boardTab" + (k === BOARD_TAB ? " on" : "");
     b.textContent = BOARDS[k].name;
-    b.addEventListener("click", ()=>{ BOARD_TAB = k; SFX.ui(); renderBoard(); });
+    b.addEventListener("click", ()=>{ BOARD_TAB = k; SFX.ui(); if(k === "clubs") loadClubBoard(); renderBoard(); });
     box.appendChild(b);
   });
 }
@@ -1982,6 +2278,25 @@ function renderBoard(){
   const list = document.getElementById("boardList");
   const foot = document.getElementById("boardFoot");
   if(!list) return;
+  if(BOARD_TAB === "clubs"){
+    const crows = clubBoardRows();
+    if(!crows.length){
+      list.innerHTML = `<div class="boardEmpty">No clubs yet.<br>Open CLUBS and start the first one.</div>`;
+    } else {
+      list.innerHTML = crows.map((c, i)=>{
+        const pos = i + 1;
+        const mine = CLUB.name && c.name === CLUB.name;
+        const cls = "boardRow" + (mine ? " me" : "") + (pos <= 3 ? " p" + pos : "");
+        return `<div class="${cls}">
+          <div class="pos">${pos === 1 ? "\u{1F947}" : pos === 2 ? "\u{1F948}" : pos === 3 ? "\u{1F949}" : pos}</div>
+          <div class="bt"><b>[${c.tag}] ${c.name}${mine ? " (you)" : ""}</b><span>${c.members} member${c.members === 1 ? "" : "s"} \u00b7 ${clubTierName(c.total)}</span></div>
+          <div class="val">${fmtShort(c.total)}</div>
+        </div>`;
+      }).join("");
+    }
+    foot.textContent = BOARDS.clubs.sub + " \u00b7 " + cloudLabel();
+    return;
+  }
   const rows = LEADER[BOARD_TAB] || [];
   if(!rows.length){
     list.innerHTML = `<div class="boardEmpty">Nothing on this board yet.<br>
@@ -1994,7 +2309,7 @@ function renderBoard(){
       const tie = BOARD_TAB === "level" && r.tie ? ` \u00b7 wave ${r.tie}` : "";
       return `<div class="${cls}">
         <div class="pos">${pos === 1 ? "\u{1F947}" : pos === 2 ? "\u{1F948}" : pos === 3 ? "\u{1F949}" : pos}</div>
-        <div class="bt"><b>${r.name}${mine ? " (you)" : ""}</b><span>${rightAgo(r.at)}${tie}</span></div>
+        <div class="bt"><b>${r.name}${mine ? " (you)" : ""}${mine && CLUB.name ? ` <i class="clubTag">[${CLUB.tag}]</i>` : ""}</b><span>${rightAgo(r.at)}${tie}</span></div>
         <div class="val">${fmtVal(BOARD_TAB, r.value)}</div>
       </div>`;
     }).join("");
@@ -6118,8 +6433,10 @@ function startGame(){
   // remove stray pads/towers from board rewritten? board is static, fine
 
   const dif = diffDef();
-  G.gold = dif.gold; G.lives = dif.lives; G.wave = 0; G.score = 0;
-  G.damage = 0; G.peakGold = dif.gold; G.recorded = false; G.bankedDamage = 0;
+  const __clubBonus = clubPerk().bonus;
+  const __startGold = Math.round(dif.gold * (1 + __clubBonus));
+  G.gold = __startGold; G.lives = dif.lives; G.wave = 0; G.score = 0;
+  G.damage = 0; G.peakGold = __startGold; G.recorded = false; G.bankedDamage = 0;
   // NOTE: admin taint is deliberately NOT reset here. If admin was touched
   // before starting (e.g. OP damage from the menu) this run must stay tainted.
   // It clears only when the run ends (leaveMatch) or via the CLEAN RUN button.
@@ -6278,6 +6595,19 @@ function wireUI(){
   document.getElementById("profBtn").addEventListener("click", ()=>{ SFX.unlock(); openProfile(); });
   document.getElementById("profClose").addEventListener("click", closeProfile);
 
+  // ---- clubs
+  document.getElementById("clubBtn").addEventListener("click", ()=>{ SFX.unlock(); openClub(); });
+  document.getElementById("clubClose").addEventListener("click", closeClub);
+  document.getElementById("clubJoinBtn").addEventListener("click", ()=>{
+    SFX.ui();
+    const nm = document.getElementById("clubName").value;
+    const tg = document.getElementById("clubTag").value;
+    if(!cleanClubName(nm)){ showTip("TYPE A CLUB NAME", 1400); return; }
+    joinClub(nm, tg);
+  });
+  document.getElementById("clubLeaveBtn").addEventListener("click", ()=>{ SFX.ui(); leaveClub(); });
+  document.getElementById("clubRefresh") && document.getElementById("clubRefresh").addEventListener("click", ()=>{ SFX.ui(); cloudSync(); });
+
   // ---- leaderboard
   document.getElementById("boardBtn").addEventListener("click", ()=>{ SFX.unlock(); openBoard(); });
   document.getElementById("boardClose").addEventListener("click", closeBoard);
@@ -6399,6 +6729,9 @@ function wireUI(){
     if(e.key === "Escape" && !document.getElementById("ovBoard").classList.contains("hide")){
       closeBoard(); return;
     }
+    if(e.key === "Escape" && !document.getElementById("ovClub").classList.contains("hide")){
+      closeClub(); return;
+    }
     if(e.key === " "){ e.preventDefault(); if(G.running) startWave(); }
     const n = parseInt(e.key, 10);
     if(n >= 1 && n <= MAX_ARMY){
@@ -6421,6 +6754,7 @@ function boot(){
   loadProf();
   loadDiff();
   loadBoard();
+  loadClub();
   syncProfChrome();
   loadSavedMap();
   buildBoard();
