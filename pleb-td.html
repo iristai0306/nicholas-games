@@ -141,19 +141,25 @@
   .boardFoot{margin-top:9px;font-size:10.5px;color:#7f9dbb;text-align:center;line-height:1.4}
   .boardActions{display:flex;gap:7px}
   .boardActions .big{flex:1 1 0;margin-top:10px}
-  .clubStatus{margin:10px 0 8px;font-size:11.5px;font-weight:800;letter-spacing:.3px;color:#cfe6ff;line-height:1.45}
-  .clubForm{display:flex;gap:6px;margin-bottom:10px}
-  .clubInput{flex:1 1 auto;min-width:0;background:rgba(10,20,32,.9);border:1px solid rgba(120,190,255,.32);
-    border-radius:9px;padding:10px 11px;color:#e6f3ff;font-family:inherit;font-weight:800;font-size:12px;
-    letter-spacing:1px;text-transform:uppercase;outline:none}
-  .clubInput.tag{flex:0 0 62px;text-align:center}
-  .clubForm .big{flex:0 0 auto;margin-top:0;padding:10px 12px;font-size:11px}
-  .clubListHead{font-size:9.5px;font-weight:900;letter-spacing:1.4px;color:#7f9dbb;margin:2px 0 6px}
+  #ovClub .panel{padding:18px 16px}
+  .clubStatus{margin:8px 0;font-size:11px;font-weight:800;letter-spacing:.2px;color:#cfe6ff;line-height:1.4;
+    word-break:break-word}
+  .clubForm{display:flex;gap:6px;margin-bottom:10px;width:100%}
+  .clubInput{flex:1 1 90px;min-width:0;width:100%;box-sizing:border-box;background:rgba(10,20,32,.9);
+    border:1px solid rgba(120,190,255,.32);border-radius:9px;padding:9px 10px;color:#e6f3ff;
+    font-family:inherit;font-weight:800;font-size:11px;letter-spacing:1px;text-transform:uppercase;outline:none}
+  .clubInput.tag{flex:0 0 48px;width:48px;text-align:center;padding:9px 4px}
+  .clubForm .big{flex:0 0 auto;width:auto;margin-top:0;padding:9px 11px;font-size:10px;letter-spacing:.5px}
+  .clubListHead{font-size:9.5px;font-weight:900;letter-spacing:1.4px;color:#7f9dbb;margin:2px 0 6px;text-align:left}
+  #ovClub .boardList{max-height:36vh}
+  #ovClub .boardRow .bt b{white-space:normal;line-height:1.25}
+  .clubJoinRow{flex:0 0 auto;padding:5px 8px}
   .clubJoinRow{flex:0 0 auto;background:rgba(95,200,255,.18);border:1px solid rgba(120,190,255,.4);
     border-radius:8px;color:#cfeaff;font-family:inherit;font-weight:900;font-size:9.5px;letter-spacing:.8px;
     padding:6px 9px;cursor:pointer}
   .profClub{margin:2px 16px 8px;font-size:10.5px;font-weight:800;letter-spacing:.6px;color:#9dbbd8}
   .clubTag{font-style:normal;color:#8fe6ff;font-weight:900;letter-spacing:.6px}
+  .botTag{font-style:normal;color:#ffb347;font-weight:900;font-size:8.5px;letter-spacing:.8px;opacity:.85}
   .clubMini{background:rgba(95,200,255,.16);border:1px solid rgba(120,190,255,.4);border-radius:7px;
     color:#cfeaff;font-family:inherit;font-weight:900;font-size:9px;letter-spacing:.6px;padding:4px 8px;cursor:pointer}
   /* ---------- admin / testing ---------- */
@@ -1636,6 +1642,72 @@ const BOARDS = {
 const BOARD_ORDER = ["endless","level","kills","blep"];
 const BOARD_EXTRA = ["clubs"];
 const BOARD_MAX = 10;
+// ---- BOT RIVALS ---------------------------------------
+// Fake players + clubs so the boards feel alive. They load in locally and are
+// never published to the cloud. Values creep up a little each day.
+const BOT_BOARDS = {
+  endless: [
+    { name: "VOLT",    value: 34, ago: 4200 },
+    { name: "RICO",    value: 27, ago: 12000 },
+    { name: "LUMEN",   value: 21, ago: 30000 },
+    { name: "KAI",     value: 15, ago: 72000 },
+    { name: "TINY",    value: 9,  ago: 150000 }
+  ],
+  level: [
+    { name: "VOLT",    value: 6, tie: 34, ago: 4200 },
+    { name: "RICO",    value: 5, tie: 27, ago: 12000 },
+    { name: "LUMEN",   value: 5, tie: 21, ago: 30000 },
+    { name: "KAI",     value: 4, tie: 15, ago: 72000 }
+  ],
+  kills: [
+    { name: "VOLT",    value: 14800, ago: 4200 },
+    { name: "RICO",    value: 11250, ago: 12000 },
+    { name: "LUMEN",   value: 8200,  ago: 30000 },
+    { name: "KAI",     value: 5300,  ago: 72000 },
+    { name: "TINY",    value: 2400,  ago: 150000 }
+  ],
+  blep: [
+    { name: "VOLT",    value: 19400, ago: 4200 },
+    { name: "RICO",    value: 14600, ago: 12000 },
+    { name: "LUMEN",   value: 10800, ago: 30000 },
+    { name: "KAI",     value: 6900,  ago: 72000 },
+    { name: "TINY",    value: 3100,  ago: 150000 }
+  ]
+};
+const BOT_CLUBS = [
+  { name: "WAYNE'S LAB",     tag: "WYN", total: 26480, members: 3, bot: true },
+  { name: "KINGS OF THE LANE", tag: "KNG", total: 18300, members: 3, bot: true },
+  { name: "PLEB PATROL",     tag: "PLB", total: 11750, members: 4, bot: true },
+  { name: "NEBULA",          tag: "NBL", total: 8450,  members: 5, bot: true },
+  { name: "SPEED DEMONS",    tag: "SPD", total: 6100,  members: 2, bot: true },
+  { name: "MEGA MINDS",      tag: "MGA", total: 1900,  members: 2, bot: true },
+  { name: "ZAP SQUAD",       tag: "ZAP", total: 1050,  members: 1, bot: true }
+];
+function botDayFactor(){
+  const dayN = Math.floor(Date.now() / 86400000);
+  return 1 + ((dayN % 40) * 0.0045);        // bots creep up a bit each day
+}
+function seedBots(){
+  const k = botDayFactor();
+  Object.keys(BOT_BOARDS).forEach(cat=>{
+    const now = Date.now();
+    BOT_BOARDS[cat].forEach(b=>{
+      const row = {
+        name: b.name,
+        value: Math.max(1, Math.round(b.value * k)),
+        tie: Math.round((b.tie || 0) * k),
+        at: now - (b.ago || 3600) * 1000,
+        bot: true
+      };
+      const list = LEADER[cat] || (LEADER[cat] = []);
+      const cur = list.find(e=>e.name === row.name);
+      if(!cur) list.push(row);
+      else if(row.value > cur.value){ cur.value = row.value; cur.at = row.at; }
+    });
+    LEADER[cat].sort((a,b)=> b.value - a.value || (b.tie||0) - (a.tie||0));
+  });
+}
+
 let BOARD_TAB = "endless";
 let LEADER = { endless:[], level:[], kills:[], blep:[] };
 
@@ -2102,13 +2174,19 @@ function clubPerk(){
 }
 function clubBoardRows(){
   ensureMyClubRow();
-  const names = Object.keys(CLUB_ROWS);
-  return names.map(n=>({
-    name: n,
-    tag: (Object.values(CLUB_ROWS[n])[0] || {}).tag || n.slice(0, 3),
-    total: clubTotal(n),
-    members: clubMembers(n)
-  })).sort((a,b)=> b.total - a.total || b.members - a.members).slice(0, BOARD_MAX);
+  const k = botDayFactor();
+  const rows = [];
+  const seen = {};
+  Object.keys(CLUB_ROWS).forEach(n=>{
+    const m = Object.values(CLUB_ROWS[n])[0] || {};
+    seen[n] = true;
+    rows.push({ name: n, tag: m.tag || n.slice(0, 3), total: clubTotal(n), members: clubMembers(n) });
+  });
+  BOT_CLUBS.forEach(b=>{
+    if(seen[cleanClubName(b.name)]) return;      // real club takes the slot
+    rows.push({ name: b.name, tag: b.tag, total: Math.round(b.total * k), members: b.members, bot: true });
+  });
+  return rows.sort((a,b)=> b.total - a.total || b.members - a.members).slice(0, BOARD_MAX);
 }
 
 // a retained club row arrived from the broker
@@ -2289,7 +2367,7 @@ function renderBoard(){
         const cls = "boardRow" + (mine ? " me" : "") + (pos <= 3 ? " p" + pos : "");
         return `<div class="${cls}">
           <div class="pos">${pos === 1 ? "\u{1F947}" : pos === 2 ? "\u{1F948}" : pos === 3 ? "\u{1F949}" : pos}</div>
-          <div class="bt"><b>[${c.tag}] ${c.name}${mine ? " (you)" : ""}</b><span>${c.members} member${c.members === 1 ? "" : "s"} \u00b7 ${clubTierName(c.total)}</span></div>
+          <div class="bt"><b>[${c.tag}] ${c.name}${mine ? " (you)" : ""}${c.bot ? ` <i class="botTag">BOT</i>` : ""}</b><span>${c.members} member${c.members === 1 ? "" : "s"} \u00b7 ${clubTierName(c.total)}</span></div>
           <div class="val">${fmtShort(c.total)}</div>
         </div>`;
       }).join("");
@@ -2309,7 +2387,7 @@ function renderBoard(){
       const tie = BOARD_TAB === "level" && r.tie ? ` \u00b7 wave ${r.tie}` : "";
       return `<div class="${cls}">
         <div class="pos">${pos === 1 ? "\u{1F947}" : pos === 2 ? "\u{1F948}" : pos === 3 ? "\u{1F949}" : pos}</div>
-        <div class="bt"><b>${r.name}${mine ? " (you)" : ""}${mine && CLUB.name ? ` <i class="clubTag">[${CLUB.tag}]</i>` : ""}</b><span>${rightAgo(r.at)}${tie}</span></div>
+        <div class="bt"><b>${r.name}${mine ? " (you)" : ""}${mine && CLUB.name ? ` <i class="clubTag">[${CLUB.tag}]</i>` : ""}${r.bot ? ` <i class="botTag">BOT</i>` : ""}</b><span>${rightAgo(r.at)}${tie}</span></div>
         <div class="val">${fmtVal(BOARD_TAB, r.value)}</div>
       </div>`;
     }).join("");
@@ -6714,6 +6792,13 @@ function wireUI(){
 
   // keyboard
   window.addEventListener("keydown", e=>{
+    const __t = e.target;
+    const __tag = __t && __t.tagName ? __t.tagName.toUpperCase() : "";
+    const __typing = __tag === "INPUT" || __tag === "TEXTAREA" || __tag === "SELECT" || (__t && __t.isContentEditable);
+    if(__typing){ if(e.key === "Escape" && __t.blur) __t.blur(); return; }
+    let __ovOpen = false;
+    document.querySelectorAll(".ov").forEach(o=>{ if(o && !o.classList.contains("hide")) __ovOpen = true; });
+    if(__ovOpen && e.key !== "Escape") return;
     if(e.key === "Escape" && !document.getElementById("ovPleb").classList.contains("hide")){
       closePlebDetail(); return;
     }
@@ -6754,6 +6839,7 @@ function boot(){
   loadProf();
   loadDiff();
   loadBoard();
+  seedBots();
   loadClub();
   syncProfChrome();
   loadSavedMap();
