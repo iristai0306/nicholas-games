@@ -476,7 +476,8 @@ const canvas   = document.getElementById('bg');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, powerPreference:'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = false;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 
@@ -526,7 +527,8 @@ const skyMat = new THREE.ShaderMaterial({
     }
   `
 });
-scene.add(new THREE.Mesh(new THREE.SphereGeometry(420, 32, 20), skyMat));
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(420, 32, 20), skyMat);
+scene.add(skyDome);
 
 /* --- chromatic aberration source texture --- */
 function makeChromaTexture(){
@@ -635,7 +637,13 @@ scene.add(hemi);
 
 const moon = new THREE.DirectionalLight(0x9fc8ff, 0.55);
 moon.position.set(-60, 90, 40);
+moon.shadow.mapSize.set(2048, 2048);
+moon.shadow.camera.left = -95; moon.shadow.camera.right = 95;
+moon.shadow.camera.top = 95;  moon.shadow.camera.bottom = -95;
+moon.shadow.camera.near = 5;  moon.shadow.camera.far = 360;
+moon.shadow.bias = -0.0006; moon.shadow.normalBias = 0.06;
 scene.add(moon);
+scene.add(moon.target);
 
 const rim = new THREE.PointLight(0x00d4ff, 0.9, 78, 2);
 rim.position.set(0, 14, -34);
@@ -994,65 +1002,86 @@ const plainGroup = new THREE.Group();
 plainGroup.visible = false;
 scene.add(plainGroup);
 const plainColliders = [];
-const PLAIN_PAL = { sky:new THREE.Color(0x6fa8dc), fog:new THREE.Color(0xcfe6f7), fogD:0.0036, glow:0.0 };
+const PLAIN_PAL = { sky:new THREE.Color(0xa9c4dc), fog:new THREE.Color(0xd2dbe2), fogD:0.0019, glow:0.0 };
 let zone = 'plain';
-
-const plainGroundMat = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.96, metalness:0.0 });
 const trailX = z => 5.5*Math.sin(z*0.045) + 1.5*Math.sin(z*0.11);
+
+/* ---- THE PLAIN assets: rendered in Blender Cycles on this machine ----
+   - sky_equirect.jpg : PolyHaven "kloppenheim_06_puresky" HDRI (used for sky + IBL)
+   - ground_*.jpg     : PolyHaven "leafy_grass" PBR set (diffuse / normal / roughness)
+   - path_*.jpg       : PolyHaven "grass_path_2" (dirt trail)
+   - tree_/bush_/...  : Cycles renders of PolyHaven scanned models (island_tree_02,
+                        shrub_02, grass_medium_02, flower_gazania, flower_empodium, rock_07)
+     rendered as alpha cut-out billboards with HDRI light baked in. */
+const PLAIN_ASSET_BASE = 'assets/plain/';
+const plainAssets = (function(){
+  const L = new THREE.TextureLoader();
+  const A = {};
+  const tex = (f, srgb) => {
+    const t = L.load(PLAIN_ASSET_BASE + f);
+    t.colorSpace = (srgb === false) ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  };
+  const rep = (t, n) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(n, n); return t; };
+  A.gDiff  = rep(tex('ground_diff.jpg'), 70);
+  A.gNor   = rep(tex('ground_nor.jpg', false), 70);
+  A.gRough = rep(tex('ground_rough.jpg', false), 70);
+  A.pathDiff = rep(tex('path_diff.jpg'), 1);
+  A.pathNor  = rep(tex('path_nor.jpg', false), 1);
+  A.sky = tex('sky_equirect.jpg');
+  A.sky.mapping = THREE.EquirectangularReflectionMapping;
+  A.spr = {
+    tree_a: tex('tree_a.webp'), tree_b: tex('tree_b.webp'), tree_c: tex('tree_c.webp'),
+    bush_a: tex('bush_a.webp'),
+    flower_a: tex('flower_a.webp'), flower_b: tex('flower_b.webp'),
+    grass_b: tex('grass_b.webp'), rock_a: tex('rock_a.webp')
+  };
+  // sprite frame size in world units at scale 1, and the fraction of the frame
+  // below the visible art (so the base of each object sits on the ground)
+  A.frame = {
+    tree_a:  { w:4.44, h:6.66, v0:0.2435 },
+    tree_b:  { w:4.44, h:6.66, v0:0.2435 },
+    tree_c:  { w:4.44, h:6.66, v0:0.2435 },
+    bush_a:  { w:2.41, h:1.81, v0:0.026  },
+    flower_a:{ w:0.59, h:0.47, v0:0.3633 },
+    flower_b:{ w:0.41, h:0.33, v0:0.0859 },
+    grass_b: { w:1.20, h:0.77, v0:0.1979 },
+    rock_a:  { w:0.19, h:0.16, v0:0.0344 }
+  };
+  // image-based lighting from the Blender sky (applied only in the plain zone)
+  L.load(PLAIN_ASSET_BASE + 'sky_equirect.jpg', t => {
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    const pm = new THREE.PMREMGenerator(renderer);
+    A.env = pm.fromEquirectangular(t).texture;
+    if(zone === 'plain') scene.environment = A.env;
+    pm.dispose();
+  });
+  return A;
+})();
+
+/* the sky seen from the field: the Cycles/HDRI panorama as the background */
+const plainSkyTex = plainAssets.sky;
 
 (function buildPlainWorld(){
   const rnd = (()=>{ let s=20261219>>>0; return ()=>{ s=(s*1664525+1013904223)>>>0; return s/4294967296; }; })();
 
-  /* ---- procedural grass texture (mottled patches + blade strokes) ---- */
-  function grassTex(){
-    const S=512, c=document.createElement('canvas'); c.width=c.height=S;
-    const g=c.getContext('2d');
-    g.fillStyle='#3f7828'; g.fillRect(0,0,S,S);
-    const cols=['#4a8a2e','#356a21','#57993a','#2c5c1b','#5c9c38','#6a8f3a','#3d7a27'];
-    for(let i=0;i<150;i++){
-      const x=rnd()*S, y=rnd()*S, r=18+rnd()*70;
-      const gr=g.createRadialGradient(x,y,0,x,y,r);
-      gr.addColorStop(0,cols[(rnd()*cols.length)|0]); gr.addColorStop(1,'rgba(60,110,40,0)');
-      g.fillStyle=gr; g.beginPath(); g.arc(x,y,r,0,6.283); g.fill();
-    }
-    for(let i=0;i<1000;i++){
-      const x=rnd()*S, y=rnd()*S, r=1.5+rnd()*4;
-      g.fillStyle=rnd()<0.5?'rgba(30,66,18,0.35)':'rgba(110,160,70,0.25)';
-      g.beginPath(); g.arc(x,y,r,0,6.283); g.fill();
-    }
-    const bcols=['#6fbb44','#2f611d','#7fcb52','#28521a','#8fd35e','#3a7a26'];
-    for(let i=0;i<12000;i++){
-      const x=rnd()*S, y=rnd()*S, len=4+rnd()*9, ang=-Math.PI/2+(rnd()-0.5)*1.15;
-      g.strokeStyle=bcols[(rnd()*6)|0];
-      g.globalAlpha=0.30+rnd()*0.55; g.lineWidth=0.8+rnd()*0.6;
-      g.beginPath(); g.moveTo(x,y); g.lineTo(x+Math.cos(ang)*len,y+Math.sin(ang)*len); g.stroke();
-    }
-    g.globalAlpha=1;
-    const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping;
-    t.repeat.set(48,48); t.anisotropy=4; t.colorSpace=THREE.SRGBColorSpace; return t;
+  /* ---- grassland: PBR grass texture on the hill-displaced terrain ---- */
+  const groundMat = new THREE.MeshStandardMaterial({
+    map: plainAssets.gDiff, normalMap: plainAssets.gNor, roughnessMap: plainAssets.gRough,
+    color: 0x9cd06f, roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.2, 1.2)
+  });
+  const pgGeo = new THREE.PlaneGeometry(420, 420, 140, 140);
+  pgGeo.rotateX(-Math.PI/2);
+  {
+    const p = pgGeo.attributes.position;
+    for(let i=0;i<p.count;i++) p.setY(i, groundHeight(p.getX(i), p.getZ(i)));
+    pgGeo.computeVertexNormals();
   }
-  function dirtTex(){
-    const S=256, c=document.createElement('canvas'); c.width=c.height=S;
-    const g=c.getContext('2d');
-    g.fillStyle='#7d5f3b'; g.fillRect(0,0,S,S);
-    const cols=['#96754c','#7d5f3a','#a1815a','#6f5433','#8f6f48'];
-    for(let i=0;i<70;i++){
-      const x=rnd()*S, y=rnd()*S, r=12+rnd()*30;
-      const gr=g.createRadialGradient(x,y,0,x,y,r);
-      gr.addColorStop(0,cols[(rnd()*cols.length)|0]); gr.addColorStop(1,'rgba(138,106,68,0)');
-      g.fillStyle=gr; g.beginPath(); g.arc(x,y,r,0,6.283); g.fill();
-    }
-    const peb=['#c9b591','#a89272','#6a5334','#d8c7a6','#7a6444'];
-    for(let i=0;i<420;i++){
-      const x=rnd()*S, y=rnd()*S, r=0.8+rnd()*2.2;
-      g.fillStyle=peb[(rnd()*5)|0]; g.globalAlpha=0.55+rnd()*0.4;
-      g.beginPath(); g.ellipse(x,y,r,r*(0.6+rnd()*0.5),rnd()*3,0,6.283); g.fill();
-    }
-    g.globalAlpha=1;
-    const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping;
-    t.anisotropy=4; t.colorSpace=THREE.SRGBColorSpace; return t;
-  }
-  plainGroundMat.map = grassTex();
+  const plainGround = new THREE.Mesh(pgGeo, groundMat);
+  plainGround.receiveShadow = true;
+  plainGroup.add(plainGround);
 
   /* ---- dirt trail ribbon winding from the field into the forest ---- */
   {
@@ -1063,9 +1092,11 @@ const trailX = z => 5.5*Math.sin(z*0.045) + 1.5*Math.sin(z*0.11);
       const a=pts[Math.max(0,i-1)], b=pts[Math.min(pts.length-1,i+1)];
       const tx=b.x-a.x, tz=b.z-a.z, l=Math.hypot(tx,tz)||1;
       const nx=-tz/l, nz=tx/l;
-      const w=1.05 + 0.18*Math.sin(p.z*0.21) + 0.10*Math.sin(p.z*0.63);
-      pos.push(p.x+nx*w, 0.03, p.z+nz*w,  p.x-nx*w, 0.03, p.z-nz*w);
-      uv.push(0, i*0.65, 1, i*0.65);
+      const w=1.35 + 0.22*Math.sin(p.z*0.21) + 0.12*Math.sin(p.z*0.63);
+      const py = (x,z) => groundHeight(x,z) + 0.035;
+      pos.push(p.x+nx*w, py(p.x+nx*w, p.z+nz*w), p.z+nz*w,
+               p.x-nx*w, py(p.x-nx*w, p.z-nz*w), p.z-nz*w);
+      uv.push(0, i*0.55, 1, i*0.55);
       if(i<pts.length-1){ const q=i*2; idx.push(q,q+1,q+2, q+1,q+3,q+2); }
     }
     const g=new THREE.BufferGeometry();
@@ -1073,46 +1104,61 @@ const trailX = z => 5.5*Math.sin(z*0.045) + 1.5*Math.sin(z*0.11);
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
     g.setIndex(idx); g.computeVertexNormals();
     const trail=new THREE.Mesh(g, new THREE.MeshStandardMaterial({
-      map:dirtTex(), color:0xffffff, roughness:0.97, metalness:0, side:THREE.DoubleSide
+      map:plainAssets.pathDiff, normalMap:plainAssets.pathNor, color:0xd9cbb4,
+      roughness:0.98, metalness:0, side:THREE.DoubleSide
     }));
+    trail.receiveShadow = true;
     plainGroup.add(trail);
   }
 
-  /* ---- instancing helpers ---- */
-  const _d=new THREE.Object3D(), _c=new THREE.Color();
-  const lists={};
-  function push(name, x,y,z, rx,ry,rz, sx,sy,sz, color){
-    _d.position.set(x,y,z); _d.rotation.set(rx,ry,rz); _d.scale.set(sx,sy,sz); _d.updateMatrix();
-    (lists[name] || (lists[name]=[])).push({ m:_d.matrix.clone(), c: color===undefined?null:new THREE.Color(color) });
+  /* ---- billboard sprites (crossed quads, alpha cut-out) ---- */
+  const _d = new THREE.Object3D();
+  const lists = {};
+  function addSprite(name, x, gy, z, ry, s, tint){
+    const F = plainAssets.frame[name];
+    _d.position.set(x, gy - F.v0 * F.h * s, z);
+    _d.rotation.set(0, ry, 0);
+    _d.scale.set(s, s, s);
+    _d.updateMatrix();
+    (lists[name] || (lists[name]=[])).push({ m:_d.matrix.clone(), c: tint===undefined?null:new THREE.Color(tint) });
   }
-  function build(listName, geo, mat){
-    const L=lists[listName]; if(!L || !L.length) return;
-    const im=new THREE.InstancedMesh(geo, mat, L.length);
+  function crossGeo(w, h){
+    const g = new THREE.BufferGeometry();
+    const hw = w/2;
+    const verts = [
+      -hw,0,0,  hw,0,0,  hw,h,0,  -hw,h,0,
+      0,0,-hw,  0,0,hw,  0,h,hw,  0,h,-hw
+    ];
+    const uv = [0,0, 1,0, 1,1, 0,1,  0,0, 1,0, 1,1, 0,1];
+    g.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+    g.setIndex([0,1,2, 0,2,3, 4,5,6, 4,6,7]);
+    g.computeVertexNormals();
+    return g;
+  }
+  function buildSprites(name, castShadow){
+    const L = lists[name]; if(!L || !L.length) return;
+    const F = plainAssets.frame[name];
+    const mat = new THREE.MeshBasicMaterial({
+      map: plainAssets.spr[name], alphaTest: 0.42, side: THREE.DoubleSide,
+      transparent: false, fog: true, toneMapped: true
+    });
+    const im = new THREE.InstancedMesh(crossGeo(F.w, F.h), mat, L.length);
     for(let i=0;i<L.length;i++){ im.setMatrixAt(i, L[i].m); if(L[i].c) im.setColorAt(i, L[i].c); }
-    im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
-    im.frustumCulled=false; plainGroup.add(im);
+    im.instanceMatrix.needsUpdate = true; if(im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.castShadow = !!castShadow; im.receiveShadow = false;
+    im.frustumCulled = false;
+    plainGroup.add(im);
   }
 
-  const leafCols=[0x2b6224, 0x366f2a, 0x458532, 0x1f4d1b, 0x517f2c, 0x3f7d2e];
-  const pick=()=>leafCols[(rnd()*leafCols.length)|0];
-
-  function tree(x, z, k, collide){
-    const gy=groundHeight(x,z);
-    const h=(0.85+rnd()*0.95)*k;
-    const tw=(0.9+k*0.16);
-    push('trunk', x, gy+h/2, z, 0, rnd()*6.28, (rnd()-0.5)*0.07, tw, h, tw);
-    push('leafA', x, gy+h+0.30*k, z, rnd()*3, rnd()*3, rnd()*3, 1.45*k, 1.15*k, 1.45*k, pick());
-    push('leafB', x+(rnd()-0.5)*0.62*k, gy+h+0.02*k, z+(rnd()-0.5)*0.62*k, rnd()*3, rnd()*3, rnd()*3, 1.15*k, 1.05*k, 1.15*k, pick());
-    push('leafC', x+(rnd()-0.5)*0.66*k, gy+h+0.62*k, z+(rnd()-0.5)*0.66*k, rnd()*3, rnd()*3, rnd()*3, 1.10*k, 1.0*k, 1.10*k, pick());
-    push('shad', x+0.30*k, gy+0.025, z-0.20*k, -Math.PI/2, 0, 0.6, 1.45*k, 1.0*k, 1);
-    if(collide) plainColliders.push({ x, z, r: 0.34*k });
+  const treeTints = [0xffffff, 0xf8fdf0, 0xf0f8e6, 0xfefbf2];
+  const treeNames = ['tree_a','tree_b','tree_c'];
+  function tree(x, z, s, collide){
+    addSprite(treeNames[(rnd()*3)|0], x, groundHeight(x,z), z, rnd()*6.28, s, treeTints[(rnd()*treeTints.length)|0]);
+    if(collide) plainColliders.push({ x, z, r: 0.38*s });
   }
-  function bush(x, z, k){
-    const gy=groundHeight(x,z);
-    for(let i=0;i<3;i++){
-      const s=(0.5+rnd()*0.4)*k;
-      push('bush', x+(rnd()-0.5)*0.9*k, gy+s*0.55, z+(rnd()-0.5)*0.9*k, rnd()*3, rnd()*3, rnd()*3, s, s, s, pick());
-    }
+  function bush(x, z, s){
+    addSprite('bush_a', x, groundHeight(x,z), z, rnd()*6.28, s, treeTints[(rnd()*treeTints.length)|0]);
   }
 
   /* ---- forest belt along the north edge (z -54 .. -94) ---- */
@@ -1120,15 +1166,23 @@ const trailX = z => 5.5*Math.sin(z*0.045) + 1.5*Math.sin(z*0.11);
     for(let x=-72; x<=72; x+=3.7){
       if(rnd()<0.14) continue;
       const px=x+(rnd()-0.5)*2.6, pz=z+(rnd()-0.5)*2.2;
-      if(Math.abs(px-trailX(pz)) < 4.6) continue;      // keep a lane through the trees
-      tree(px, pz, 3.9+rnd()*2.4, true);
+      if(Math.abs(px-trailX(pz)) < 4.6) continue;
+      tree(px, pz, 1.55+rnd()*1.05, true);
+    }
+  }
+  /* ---- second, taller back row so the forest reads deep ---- */
+  for(let z=-62; z>=-94; z-=5.0){
+    for(let x=-72; x<=72; x+=5.2){
+      const px=x+(rnd()-0.5)*4, pz=z+(rnd()-0.5)*3;
+      if(Math.abs(px-trailX(pz)) < 5.2) continue;
+      tree(px, pz, 2.1+rnd()*1.1, false);
     }
   }
   /* ---- understory bushes across the forest floor ---- */
-  for(let i=0;i<260;i++){
+  for(let i=0;i<300;i++){
     const px=(rnd()-0.5)*148, pz=-54-rnd()*40;
     if(Math.abs(px-trailX(pz)) < 2.4) continue;
-    bush(px, pz, 1.0+rnd()*0.8);
+    bush(px, pz, 0.5+rnd()*0.55);
   }
   /* ---- side grove on the east rise ---- */
   for(let z=-50; z<=26; z+=6){
@@ -1136,86 +1190,51 @@ const trailX = z => 5.5*Math.sin(z*0.045) + 1.5*Math.sin(z*0.11);
       if(rnd()<0.42) continue;
       const px=x+(rnd()-0.5)*4, pz=z+(rnd()-0.5)*4;
       if(Math.abs(px-trailX(pz)) < 4.5) continue;
-      tree(px, pz, 3.2+rnd()*1.8, true);
+      tree(px, pz, 1.35+rnd()*0.9, true);
     }
   }
   /* ---- lone trees out on the plain ---- */
   for(let i=0;i<26;i++){
     const px=-70+rnd()*140, pz=-44+rnd()*86;
     if(Math.abs(px-trailX(pz)) < 4.5) continue;
-    tree(px, pz, 3.0+rnd()*1.7, true);
+    tree(px, pz, 1.25+rnd()*0.85, true);
   }
   /* ---- bushes softening the forest edge ---- */
   for(let x=-72; x<=72; x+=2.3){
     const px=x+(rnd()-0.5)*1.2, pz=-52.0+(rnd()-0.5)*1.8;
     if(Math.abs(px-trailX(pz)) < 2.6) continue;
-    bush(px, pz, 1.0+rnd()*0.5);
+    bush(px, pz, 0.48+rnd()*0.4);
   }
-  /* ---- scattered bushes, rocks, wildflowers, grass tufts ---- */
-  for(let i=0;i<34;i++){
+  /* ---- scattered bushes, rocks ---- */
+  for(let i=0;i<40;i++){
     const px=-68+rnd()*136, pz=-48+rnd()*92;
     if(Math.abs(px-trailX(pz)) < 3.2) continue;
-    bush(px, pz, 0.8+rnd()*0.5);
+    bush(px, pz, 0.55+rnd()*0.45);
   }
-  for(let i=0;i<90;i++){
+  for(let i=0;i<80;i++){
     const px=-72+rnd()*144, pz=-94+rnd()*140;
     if(Math.abs(px-trailX(pz)) < 2.6) continue;
-    const s=0.8+rnd()*3.0;
-    push('rock', px, groundHeight(px,pz)+0.10*s, pz, rnd()*3, rnd()*3, rnd()*3, s, s*(0.6+rnd()*0.5), s, 0x8a8f86);
+    addSprite('rock_a', px, groundHeight(px,pz), pz, rnd()*6.28, 1.3+rnd()*3.2, 0xffffff);
   }
-  const fcols=[0xffe066, 0xf2f2f2, 0xb07fe0, 0xff9ec4, 0xffb347];
-  for(let i=0;i<80;i++){
+  /* ---- wildflowers ---- */
+  for(let i=0;i<170;i++){
     const px=-68+rnd()*136, pz=-50+rnd()*94;
     if(Math.abs(px-trailX(pz)) < 2.2) continue;
-    const gy=groundHeight(px,pz);
-    for(let f=0;f<3;f++){
-      const ox=px+(rnd()-0.5)*0.9, oz=pz+(rnd()-0.5)*0.9;
-      const sh=1.6+rnd()*0.9;
-      push('stem', ox, gy+0.11*sh, oz, 0, 0, (rnd()-0.5)*0.3, 1, sh, 1);
-      push('petal', ox, gy+0.22*sh+0.05, oz, 0, 0, 0, 2.0+rnd()*1.4, 2.0+rnd()*1.4, 2.0+rnd()*1.4, fcols[(rnd()*fcols.length)|0]);
-    }
+    const nm = rnd()<0.5 ? 'flower_a' : 'flower_b';
+    addSprite(nm, px, groundHeight(px,pz), pz, rnd()*6.28, 0.7+rnd()*0.6, 0xffffff);
   }
-  for(let i=0;i<2200;i++){
+  /* ---- grass clumps ---- */
+  for(let i=0;i<4200;i++){
     const px=-72+rnd()*144, pz=-95+rnd()*140;
     if(Math.abs(px-trailX(pz)) < 1.7) continue;
-    const gy=groundHeight(px,pz);
-    const sy=0.75+rnd()*1.0;
-    push('tuft', px, gy+0.15*sy, pz, (rnd()-0.5)*0.5, rnd()*6.28, (rnd()-0.5)*0.5, 1, sy, 1, rnd()<0.5?0x4a8f30:0x2f6a20);
+    addSprite('grass_b', px, groundHeight(px,pz), pz, rnd()*6.28, 0.6+rnd()*0.65, rnd()<0.5?0xdcffb0:0xc9f09a);
   }
 
-  /* ---- build the instanced meshes ---- */
-  const std = (o)=>new THREE.MeshStandardMaterial(Object.assign({roughness:0.95, metalness:0.0}, o));
-  build('trunk', new THREE.CylinderGeometry(0.055, 0.12, 1.0, 6), std({ color:0x5a4026, roughness:0.97 }));
-  build('leafA', new THREE.IcosahedronGeometry(0.62, 1), std({ color:0xffffff, flatShading:true }));
-  build('leafB', new THREE.IcosahedronGeometry(0.46, 1), std({ color:0xffffff, flatShading:true }));
-  build('leafC', new THREE.IcosahedronGeometry(0.34, 1), std({ color:0xffffff, flatShading:true }));
-  build('bush',  new THREE.IcosahedronGeometry(0.46, 1), std({ color:0xffffff, flatShading:true }));
-  build('shad',  new THREE.CircleGeometry(0.6, 14), new THREE.MeshBasicMaterial({ color:0x0a1a08, transparent:true, opacity:0.22, depthWrite:false }));
-  build('rock',  new THREE.DodecahedronGeometry(0.24, 0), std({ color:0xffffff, flatShading:true }));
-  build('stem',  new THREE.CylinderGeometry(0.012, 0.012, 0.22, 4), std({ color:0x3d7a26, roughness:0.9 }));
-  build('petal', new THREE.SphereGeometry(0.055, 6, 5), std({ color:0xffffff, roughness:0.6 }));
-  build('tuft',  new THREE.ConeGeometry(0.035, 0.30, 3), std({ color:0xffffff, roughness:0.9 }));
-
-  /* ---- the grassland itself (same height function the trees stand on) ---- */
-  const pgGeo = new THREE.PlaneGeometry(420, 420, 110, 110);
-  pgGeo.rotateX(-Math.PI/2);
-  {
-    const p = pgGeo.attributes.position;
-    for(let i=0;i<p.count;i++) p.setY(i, groundHeight(p.getX(i), p.getZ(i)));
-    pgGeo.computeVertexNormals();
-  }
-  plainGroup.add(new THREE.Mesh(pgGeo, plainGroundMat));
-
-  /* ---- sunlit pollen drifting over the field ---- */
-  {
-    const N=700, pos=new Float32Array(N*3);
-    for(let i=0;i<N;i++){ pos[i*3]=(rnd()-0.5)*150; pos[i*3+1]=0.4+rnd()*9; pos[i*3+2]=-95+rnd()*145; }
-    const g=new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos,3));
-    const pollen=new THREE.Points(g, new THREE.PointsMaterial({
-      color:0xfff4c8, size:0.22, transparent:true, opacity:0.55, depthWrite:false, sizeAttenuation:true }));
-    plainGroup.add(pollen);
-    window.__pollen = pollen;
-  }
+  buildSprites('tree_a', true); buildSprites('tree_b', true); buildSprites('tree_c', true);
+  buildSprites('bush_a', true);
+  buildSprites('rock_a', true);
+  buildSprites('flower_a', false); buildSprites('flower_b', false);
+  buildSprites('grass_b', false);
 })();
 
 /* ---- zone switching: the city <-> the plain ---- */
@@ -1231,25 +1250,33 @@ function setZone(z){
   zone = (z === 'city') ? 'city' : 'plain';
   const isPlain = zone === 'plain';
   plainGroup.visible = isPlain;
+  skyDome.visible = !isPlain;
   if(isPlain){
     cityGroup.visible = false; ground.visible = false; grid.visible = false; shards.visible = false;
     if(window.__motes) window.__motes.visible = false;
-    hemi.color.setHex(0x9cc9ff); hemi.groundColor.setHex(0x2c3f1a); hemi.intensity = 0.58;
-    moon.color.setHex(0xfff2d0); moon.intensity = 1.15; moon.position.set(-42, 90, 46);
+    scene.background = plainAssets.sky;
+    scene.environment = plainAssets.env || null;
+    hemi.color.setHex(0xc4dcff); hemi.groundColor.setHex(0x4a5a2c); hemi.intensity = 0.42;
+    moon.color.setHex(0xfff0d2); moon.intensity = 3.8; moon.position.set(112, 62, 54);
+    moon.target.position.set(0, 0, -22); moon.target.updateMatrixWorld();
+    moon.castShadow = true;
     rim.intensity = 0; warm.intensity = 0;
-    renderer.toneMappingExposure = 1.12;
-    scene.fog.color.setHex(0xcfe6f7); scene.fog.density = PLAIN_PAL.fogD;
+    renderer.toneMappingExposure = 1.06;
+    scene.fog.color.setHex(PLAIN_PAL.fog.getHex()); scene.fog.density = PLAIN_PAL.fogD;
     skyMat.uniforms.uTop.value.setHex(0x3f7fd0);
     skyMat.uniforms.uBot.value.setHex(0xd8ecfa);
     skyMat.uniforms.uAccent.value.setHex(0xeaf6ff);
-    distortMat.uniforms.uDistortion.value = 0.20;
-    ['scrim','scrimtop','scanlines','vignette'].forEach(id => { const e=document.getElementById(id); if(e) e.style.display='none'; });
-    if(window.__pollen) window.__pollen.visible = true;
+    distortMat.uniforms.uDistortion.value = 0.05;
+    ['scrim','scrimtop','scanlines','vignette','noise'].forEach(id => { const e=document.getElementById(id); if(e) e.style.display='none'; });
   } else {
     cityGroup.visible = true; ground.visible = true; grid.visible = true; shards.visible = true;
     if(window.__motes) window.__motes.visible = true;
+    scene.background = new THREE.Color(0x05070d);
+    scene.environment = null;
     hemi.color.setHex(CITY_LIGHTS.hemiSky); hemi.groundColor.setHex(CITY_LIGHTS.hemiGround); hemi.intensity = CITY_LIGHTS.hemiI;
     moon.color.setHex(CITY_LIGHTS.sunCol); moon.intensity = CITY_LIGHTS.sunI; moon.position.fromArray(CITY_LIGHTS.sunPos);
+    moon.target.position.set(0, 0, 0); moon.target.updateMatrixWorld();
+    moon.castShadow = false;
     rim.intensity = CITY_LIGHTS.rimI; warm.intensity = CITY_LIGHTS.warmI;
     renderer.toneMappingExposure = CITY_LIGHTS.exposure;
     scene.fog.color.setHex(CITY_LIGHTS.fogCol); scene.fog.density = CITY_LIGHTS.fogD;
@@ -1258,7 +1285,7 @@ function setZone(z){
     skyMat.uniforms.uAccent.value.setHex(CITY_LIGHTS.skyAcc);
     distortMat.uniforms.uDistortion.value = CFG.distortion/100;
     ['scrim','scrimtop','scanlines','vignette'].forEach(id => { const e=document.getElementById(id); if(e) e.style.display=''; });
-    if(window.__pollen) window.__pollen.visible = false;
+    const nz = document.getElementById('noise'); if(nz) nz.style.display = CFG.grain ? 'block' : 'none';
   }
   updateZoneBtn();
 }
@@ -1694,7 +1721,7 @@ renderKeys();
    ===================== */
 const CHANGELOG = [
   { v:'v2.05', date:'19 Dec 2026', items:[
-    'New zone — <b>THE PLAIN</b>: a daylight grassland with a dense forest belt, dirt trail, wildflowers, rocks and drifting pollen',
+    'New zone — <b>THE PLAIN</b>: rebuilt with Blender/Cycles-rendered trees, bushes, flowers, grass and rocks, PBR ground textures, an HDRI sky with real sun shadows',
     'Press the <b>ZONE</b> button (top-right) in-world to switch between THE CITY and THE PLAIN']},
   { v:'v2.04', date:'28 Sep 2026', items:[
     'Customise is now only when you start a <b>New Game</b> — removed from the menu',
@@ -2177,23 +2204,14 @@ function animate(){
         fogD: NIGHT.fogD*(1-mix) + DAY.fogD*mix,
         glow: NIGHT.glow*(1-mix) + DAY.glow*mix
       };
-  scene.background.copy(cur.sky);
   if(zone !== 'plain'){
+    scene.background.copy(cur.sky);
     scene.fog.color.copy(cur.fog);
     scene.fog.density = cur.fogD;
     skyMat.uniforms.uTop.value.copy(cur.sky);
     skyMat.uniforms.uBot.value.copy(cur.fog);
   }
   skyMat.uniforms.uTime.value = t0;
-  if(zone === 'plain' && window.__pollen){
-    const pp = window.__pollen.geometry.attributes.position;
-    for(let i=0;i<pp.count;i+=3){
-      let x = pp.getX(i) + dt*0.35, y = pp.getY(i) + dt*0.12;
-      if(x > 75) x = -75; if(y > 10) y = 0.4;
-      pp.setX(i, x); pp.setY(i, y);
-    }
-    pp.needsUpdate = true;
-  }
 
   if(window.__motes) window.__motes.material.opacity = 0.18 + cur.glow*0.9;
 
