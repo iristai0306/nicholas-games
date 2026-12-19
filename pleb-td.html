@@ -1202,6 +1202,21 @@ const MAPS = {
       [[9,8],[6,8]]
     ]
   },
+  plain: {
+    name:"THE PLAIN",
+    blurb:"Open grass under a wide sky, a dense forest along the north edge. Long sightlines, lots of build room.",
+    theme:{ decor:"plain", bg:0x9fc8e8, tile:0x4f8f3c, path:0x8b6b44, edge:0xd8c48a,
+            pad:0x6b5a3a, ring:0xffe9a8, core:0xffd451, accent:"#ffd451" },
+    segs:[
+      [[0,7],[2,7]],
+      [[2,7],[2,4]],
+      [[2,4],[6,4]],
+      [[6,4],[6,7]],
+      [[6,7],[10,7]],
+      [[10,7],[10,3]],
+      [[10,3],[11,3]]
+    ]
+  },
   crossroads: {
     name:"CROSSROADS",
     blurb:"The lane cuts straight back across itself twice. Two choke points, one shared middle.",
@@ -1218,7 +1233,7 @@ const MAPS = {
     ]
   }
 };
-const MAP_ORDER = ["outpost","coiled","spiral","crossroads"];
+const MAP_ORDER = ["outpost","coiled","spiral","crossroads","plain"];
 const MAP_KEY_STORE = "plebtd_map";
 let MAP_KEY = "outpost";
 let PATH_SEGMENTS = MAPS[MAP_KEY].segs;
@@ -2842,6 +2857,7 @@ function makeFarmModel(kind){
    THREE setup
    ============================================================ */
 let renderer, scene, camera, clock;
+let hemiLight = null, dirLight = null, dir2Light = null;
 let camTarget = new THREE.Vector3(0, 0.1, 0.9);
 
 function initThree(){
@@ -2857,16 +2873,16 @@ function initThree(){
 
   camera = new THREE.PerspectiveCamera(42, window.innerWidth/window.innerHeight, 0.1, 200);
 
-  const hemi = new THREE.HemisphereLight(0x9fc6ff, 0x121a28, 0.42);
-  scene.add(hemi);
+  hemiLight = new THREE.HemisphereLight(0x9fc6ff, 0x121a28, 0.42);
+  scene.add(hemiLight);
 
-  const dir = new THREE.DirectionalLight(0xfff0d4, 0.85);
-  dir.position.set(-7, 14, 8);
-  scene.add(dir);
+  dirLight = new THREE.DirectionalLight(0xfff0d4, 0.85);
+  dirLight.position.set(-7, 14, 8);
+  scene.add(dirLight);
 
-  const dir2 = new THREE.DirectionalLight(0x6fa8ff, 0.30);
-  dir2.position.set(9, 8, -10);
-  scene.add(dir2);
+  dir2Light = new THREE.DirectionalLight(0x6fa8ff, 0.30);
+  dir2Light.position.set(9, 8, -10);
+  scene.add(dir2Light);
 
   clock = new THREE.Clock();
   layoutCamera();
@@ -2944,8 +2960,9 @@ function layoutCamera(){
   camera.updateMatrixWorld(true);
 
   camBase.copy(camera.position);
-  scene.fog.near = camDist * 1.7;
-  scene.fog.far  = camDist * 3.4;
+  const fk = (scene.userData && scene.userData.fogK) || { near:1.7, far:3.4 };
+  scene.fog.near = camDist * fk.near;
+  scene.fog.far  = camDist * fk.far;
 }
 
 function onResize(){
@@ -3032,8 +3049,7 @@ function buildBoard(){
   const TH = (MAPS[MAP_KEY] && MAPS[MAP_KEY].theme) || MAPS.outpost.theme;
 
   // ambience follows the map so each one reads as a different place
-  if(scene.background) scene.background.setHex(TH.bg);
-  if(scene.fog) scene.fog.color.setHex(TH.bg);
+  setMapAmbience(TH);
 
   // base ground (once — it never changes with the map)
   if(!groundMesh){
@@ -3043,23 +3059,39 @@ function buildBoard(){
     groundMesh.position.y = -0.06;
     scene.add(groundMesh);
   }
-  if(groundMesh) groundMesh.material.color.setHex(TH.tile);
+  if(groundMesh){
+    if(TH.decor === "plain"){
+      groundMesh.material.color.setHex(0xffffff);
+      groundMesh.material.map = plainGrassTexture(12, 12);
+    } else {
+      groundMesh.material.color.setHex(TH.tile);
+      groundMesh.material.map = null;
+    }
+    groundMesh.material.needsUpdate = true;
+  }
 
   // tile grid (subtle)
   const tileGeo = new THREE.BoxGeometry(TILE*0.90, 0.08, TILE*0.90);
   const grassMat = new THREE.MeshStandardMaterial({color:TH.tile, roughness:0.94, metalness:0.03});
+  if(TH.decor === "plain"){
+    grassMat.map = plainGrassTexture(1, 1);
+    grassMat.color.setHex(0xffffff);
+  }
+  const forestBelt = (TH.decor === "plain");   // rows 0-1 are the forest floor, no grid tiles
   for(let c=0;c<COLS;c++){
     for(let r=0;r<ROWS;r++){
       if(PATH_KEY.has(c+","+r)) continue;
+      if(forestBelt && r <= 1) continue;
       const m = new THREE.Mesh(tileGeo, grassMat);
-      m.position.set(gx(c), -0.02, gz(r));
+      m.position.set(c === 0 && r === 0 ? gx(c) : gx(c), -0.02, gz(r));
       boardGroup.add(m);
     }
   }
 
   // path tiles
   const pathMat = new THREE.MeshStandardMaterial({color:TH.path, roughness:0.72, metalness:0.08,
-    emissive:TH.path, emissiveIntensity:TH.decor === "lava" ? 0.55 : 0.18});
+    emissive:TH.path, emissiveIntensity:TH.decor === "lava" ? 0.55 : (TH.decor === "plain" ? 0.0 : 0.18)});
+  if(TH.decor === "plain"){ pathMat.map = plainDirtTexture(1, 1); pathMat.color.setHex(0xffffff); }
   const pathGeo = new THREE.BoxGeometry(TILE*1.00, 0.12, TILE*1.00);
   PATH_CELLS.forEach(([c,r])=>{
     const m = new THREE.Mesh(pathGeo, pathMat);
@@ -3173,6 +3205,7 @@ function freeTile(c, r){
 }
 
 function buildScenery(TH){
+  if(TH.decor === "plain"){ buildPlainScenery(TH); return; }
   const rand = mulberry(7 + MAP_KEY.length * 31);
   // deterministic scatter across the free tiles around the board edge
   for(let c=0;c<COLS;c++){
@@ -3229,7 +3262,372 @@ function buildScenery(TH){
   });
 }
 
-const RIM_COL = { tech:0x152740, jungle:0x1d3a22, lava:0x3b1a12, void:0x241d44 };
+const RIM_COL = { tech:0x152740, jungle:0x1d3a22, lava:0x3b1a12, void:0x241d44, plain:0x6b6250 };
+
+/* ============================================================
+   THE PLAIN — daylight ambience, real textures, forest backdrop
+   ============================================================ */
+const AMBIENCE = {
+  tech:  { hemi:[0x9fc6ff,0x121a28,0.42], sun:[0xfff0d4,0.85], fill:[0x6fa8ff,0.30], fogK:{near:1.7,far:3.4} },
+  jungle:{ hemi:[0x9fc6ff,0x121a28,0.42], sun:[0xfff0d4,0.85], fill:[0x6fa8ff,0.30], fogK:{near:1.7,far:3.4} },
+  lava:  { hemi:[0x9fc6ff,0x121a28,0.42], sun:[0xfff0d4,0.85], fill:[0x6fa8ff,0.30], fogK:{near:1.7,far:3.4} },
+  void:  { hemi:[0x9fc6ff,0x121a28,0.42], sun:[0xfff0d4,0.85], fill:[0x6fa8ff,0.30], fogK:{near:1.7,far:3.4} },
+  plain: { hemi:[0x9cc9ff,0x2c3f1a,0.50], sun:[0xfff0c8,0.92], fill:[0x7fb0f0,0.18], fogK:{near:2.6,far:6.5} }
+};
+
+function setMapAmbience(TH){
+  const A = AMBIENCE[TH.decor] || AMBIENCE.tech;
+  if(TH.decor === "plain"){
+    scene.background = skyGradientTexture();
+  } else {
+    if(!scene.background || !scene.background.setHex) scene.background = new THREE.Color(TH.bg);
+    else scene.background.setHex(TH.bg);
+  }
+  if(scene.fog){
+    scene.fog.color.setHex(TH.bg);
+    scene.fog.near = camDist * A.fogK.near;
+    scene.fog.far  = camDist * A.fogK.far;
+  }
+  scene.userData.fogK = A.fogK;
+  if(hemiLight){ hemiLight.color.setHex(A.hemi[0]); hemiLight.groundColor.setHex(A.hemi[1]); hemiLight.intensity = A.hemi[2]; }
+  if(dirLight){ dirLight.color.setHex(A.sun[0]); dirLight.intensity = A.sun[1]; }
+  if(dir2Light){ dir2Light.color.setHex(A.fill[0]); dir2Light.intensity = A.fill[1]; }
+  if(renderer){
+    renderer.toneMapping = TH.decor === "plain" ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    renderer.toneMappingExposure = TH.decor === "plain" ? 0.92 : 1;
+  }
+}
+
+const _texCache = {};
+function cachedCanvasTex(key, w, h, draw, rx, ry){
+  if(_texCache[key]) return _texCache[key];
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const ctx = c.getContext("2d");
+  draw(ctx, w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if(rx || ry) t.repeat.set(rx || 1, ry || 1);
+  t.encoding = THREE.sRGBEncoding;
+  t.anisotropy = 4;
+  _texCache[key] = t;
+  return t;
+}
+
+function skyGradientTexture(){
+  const t = cachedCanvasTex("sky_grad", 64, 512, (ctx,w,h)=>{
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0.0, "#1f4a86");
+    g.addColorStop(0.42, "#3f78b8");
+    g.addColorStop(0.74, "#8fb6d8");
+    g.addColorStop(1.0, "#c2d9c6");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  });
+  t.encoding = THREE.LinearEncoding;   // scene.background is not decoded for us
+  return t;
+}
+
+function plainGrassTexture(rx, ry){
+  return cachedCanvasTex("grass_" + rx + "_" + ry, 512, 512, (ctx,w,h)=>{
+    const r = mulberry(90210);
+    ctx.fillStyle = "#3f7828"; ctx.fillRect(0, 0, w, h);
+    // large soft colour patches (dry / lush / shaded)
+    for(let i=0;i<140;i++){
+      const x = r()*w, y = r()*h, rad = 18 + r()*70;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+      const c = ["#4a8a2e","#356a21","#57993a","#2c5c1b","#5c9c38","#6a8f3a","#3d7a27"][Math.floor(r()*7)];
+      g.addColorStop(0, c); g.addColorStop(1, "rgba(60,110,40,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI*2); ctx.fill();
+    }
+    // tiny dark patches for depth
+    for(let i=0;i<900;i++){
+      const x = r()*w, y = r()*h, rad = 1.5 + r()*4;
+      ctx.fillStyle = r() < 0.5 ? "rgba(30,66,18,0.35)" : "rgba(110,160,70,0.25)";
+      ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI*2); ctx.fill();
+    }
+    // dense blade strokes
+    for(let i=0;i<16000;i++){
+      const x = r()*w, y = r()*h, len = 4 + r()*9, ang = -Math.PI/2 + (r()-0.5)*1.15;
+      ctx.strokeStyle = ["#6fbb44","#2f611d","#7fcb52","#28521a","#8fd35e","#3a7a26"][Math.floor(r()*6)];
+      ctx.globalAlpha = 0.30 + r()*0.55;
+      ctx.lineWidth = 0.8 + r()*0.6;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(ang)*len, y + Math.sin(ang)*len); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }, rx, ry);
+}
+
+function plainDirtTexture(rx, ry){
+  return cachedCanvasTex("dirt_" + rx + "_" + ry, 256, 256, (ctx,w,h)=>{
+    const r = mulberry(31337);
+    ctx.fillStyle = "#7d5f3b"; ctx.fillRect(0, 0, w, h);
+    for(let i=0;i<70;i++){
+      const x = r()*w, y = r()*h, rad = 12 + r()*30;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+      const c = ["#96754c","#7d5f3a","#a1815a","#6f5433","#8f6f48"][Math.floor(r()*5)];
+      g.addColorStop(0, c); g.addColorStop(1, "rgba(138,106,68,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI*2); ctx.fill();
+    }
+    // pebbles
+    for(let i=0;i<420;i++){
+      const x = r()*w, y = r()*h, rad = 0.8 + r()*2.2;
+      ctx.fillStyle = ["#c9b591","#a89272","#6a5334","#d8c7a6","#7a6444"][Math.floor(r()*5)];
+      ctx.globalAlpha = 0.55 + r()*0.4;
+      ctx.beginPath(); ctx.ellipse(x, y, rad, rad*(0.6 + r()*0.5), r()*3, 0, Math.PI*2); ctx.fill();
+    }
+    // scuffs
+    for(let i=0;i<260;i++){
+      const x = r()*w, y = r()*h, len = 4 + r()*10;
+      ctx.strokeStyle = r() < 0.5 ? "#6b5333" : "#a88e64";
+      ctx.globalAlpha = 0.25 + r()*0.25;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + (r()-0.5)*8, y + len*0.5, x + (r()-0.5)*10, y + len);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }, rx, ry);
+}
+
+let PLAIN_KIT = null;
+function plainKit(){
+  if(PLAIN_KIT) return PLAIN_KIT;
+  PLAIN_KIT = {
+    trunk:     new THREE.CylinderGeometry(0.060, 0.125, 1.0, 6),
+    foliageA:  new THREE.IcosahedronGeometry(0.62, 1),
+    foliageB:  new THREE.IcosahedronGeometry(0.46, 1),
+    foliageC:  new THREE.IcosahedronGeometry(0.34, 1),
+    rock:      new THREE.DodecahedronGeometry(0.24, 0),
+    blade:     new THREE.ConeGeometry(0.035, 0.30, 3),
+    stem:      new THREE.CylinderGeometry(0.012, 0.012, 0.22, 4),
+    petal:     new THREE.SphereGeometry(0.055, 6, 5),
+    matTrunk:  new THREE.MeshStandardMaterial({color:0x5a4026, roughness:0.96}),
+    matLeafA:  new THREE.MeshStandardMaterial({color:0x2b6224, roughness:0.95, flatShading:true}),
+    matLeafB:  new THREE.MeshStandardMaterial({color:0x366f2a, roughness:0.95, flatShading:true}),
+    matLeafC:  new THREE.MeshStandardMaterial({color:0x458532, roughness:0.95, flatShading:true}),
+    matLeafD:  new THREE.MeshStandardMaterial({color:0x1f4d1b, roughness:0.96, flatShading:true}),
+    matLeafE:  new THREE.MeshStandardMaterial({color:0x517f2c, roughness:0.95, flatShading:true}),
+    matRock:   new THREE.MeshStandardMaterial({color:0x8a8f86, roughness:0.96, flatShading:true}),
+    matBlade:  new THREE.MeshStandardMaterial({color:0x4a8f30, roughness:0.9}),
+    matBlade2: new THREE.MeshStandardMaterial({color:0x2f6a20, roughness:0.9}),
+    matFlower: new THREE.MeshStandardMaterial({color:0xffe066, roughness:0.6}),
+    matFlower2:new THREE.MeshStandardMaterial({color:0xf2f2f2, roughness:0.6}),
+    matFlower3:new THREE.MeshStandardMaterial({color:0xb07fe0, roughness:0.6}),
+    forestFloor: new THREE.MeshStandardMaterial({color:0x2c4a20, roughness:1.0}),
+    shadow:    new THREE.MeshBasicMaterial({color:0x0a1a08, transparent:true, opacity:0.22, depthWrite:false})
+  };
+  return PLAIN_KIT;
+}
+
+// One broadleaf tree: trunk + 3 overlapping leaf clumps, flat-shaded, with a soft ground shadow.
+function buildPlainTree(g, rand, scale, kit){
+  const k = scale || 1;
+  const h = (0.85 + rand()*0.9) * k;
+  const trunk = new THREE.Mesh(kit.trunk, kit.matTrunk);
+  trunk.scale.set(0.9 + k*0.35, h, 0.9 + k*0.35);
+  trunk.position.y = h/2; trunk.rotation.z = (rand()-0.5)*0.08;
+  g.add(trunk);
+
+  const leafMats = [kit.matLeafA, kit.matLeafB, kit.matLeafC, kit.matLeafD, kit.matLeafE];
+  const leafA = new THREE.Mesh(kit.foliageA, leafMats[Math.floor(rand()*3)]);
+  leafA.position.set(0, h + 0.38*k, 0);
+  leafA.scale.set(1.05*k, 0.85*k, 1.05*k);
+  leafA.rotation.set(rand()*3, rand()*3, rand()*3);
+  g.add(leafA);
+
+  const leafB = new THREE.Mesh(kit.foliageB, leafMats[Math.floor(rand()*4)]);
+  leafB.position.set((rand()-0.5)*0.42*k, h + 0.18*k, (rand()-0.5)*0.42*k);
+  leafB.scale.setScalar(0.9*k);
+  leafB.rotation.set(rand()*3, rand()*3, rand()*3);
+  g.add(leafB);
+
+  const leafC = new THREE.Mesh(kit.foliageC, leafMats[Math.floor(rand()*4)]);
+  leafC.position.set((rand()-0.5)*0.55*k, h + 0.62*k, (rand()-0.5)*0.55*k);
+  leafC.scale.setScalar(0.85*k);
+  g.add(leafC);
+
+  const sh = new THREE.Mesh(new THREE.CircleGeometry(0.55*k, 14), kit.shadow);
+  sh.rotation.x = -Math.PI/2;
+  sh.scale.set(1.45, 1.0, 1);                 // washed-out circle stretched away from the sun
+  sh.position.set(0.22*k, 0.012, -0.06*k);
+  g.add(sh);
+}
+
+function buildPlainBush(g, rand, kit){
+  const mats = [kit.matLeafA, kit.matLeafB, kit.matLeafD];
+  for(let i=0;i<3;i++){
+    const s = 0.22 + rand()*0.2;
+    const b = new THREE.Mesh(kit.foliageB, mats[Math.floor(rand()*3)]);
+    b.scale.setScalar(s / 0.46);
+    b.position.set((rand()-0.5)*0.5, s*0.55, (rand()-0.5)*0.5);
+    b.rotation.set(rand()*3, rand()*3, rand()*3);
+    g.add(b);
+  }
+}
+
+function buildPlainTuft(g, rand, kit){
+  for(let i=0;i<4;i++){
+    const b = new THREE.Mesh(kit.blade, i%2 ? kit.matBlade : kit.matBlade2);
+    b.position.set((rand()-0.5)*0.18, 0.15, (rand()-0.5)*0.18);
+    b.rotation.set((rand()-0.5)*0.5, rand()*3, (rand()-0.5)*0.5);
+    b.scale.y = 0.7 + rand()*0.8;
+    g.add(b);
+  }
+}
+
+function buildPlainFlower(g, rand, kit){
+  const mats = [kit.matFlower, kit.matFlower2, kit.matFlower3];
+  for(let i=0;i<3;i++){
+    const sx = (rand()-0.5)*0.3, sz = (rand()-0.5)*0.3;
+    const st = new THREE.Mesh(kit.stem, kit.matBlade2);
+    st.position.set(sx, 0.11, sz); g.add(st);
+    const pe = new THREE.Mesh(kit.petal, mats[Math.floor(rand()*3)]);
+    pe.position.set(sx, 0.24, sz); pe.scale.y = 0.7; g.add(pe);
+  }
+}
+
+function buildPlainRock(g, rand, kit){
+  const s = 0.24 + rand()*0.3;
+  const r = new THREE.Mesh(kit.rock, kit.matRock);
+  r.scale.set(s/0.24, (s/0.24)*0.75, (s/0.24)*0.9);
+  r.position.y = s*0.42;
+  r.rotation.set(rand()*3, rand()*3, rand()*3);
+  g.add(r);
+}
+
+function buildPlainScenery(TH){
+  const kit = plainKit();
+  const rand = mulberry(2468 + MAP_KEY.length * 13);
+
+  // ---------- 1. THE FOREST: dense belt along the north edge (rows 0-1) ----------
+  for(let c=0;c<COLS;c++){
+    for(let r=0;r<=1;r++){
+      const key = c+","+r;
+      if(PATH_KEY.has(key)) continue;
+      PROP_CELLS.add(key);
+
+      // dark forest floor: overlapping soft blobs so it never reads as a grid
+      for(let b=0;b<2;b++){
+        const blob = new THREE.Mesh(new THREE.CircleGeometry(TILE*(0.62 + b*0.16), 14), kit.forestFloor);
+        blob.rotation.x = -Math.PI/2;
+        blob.position.set(gx(c) + (rand()-0.5)*0.6, 0.004 + b*0.001, gz(r) + (rand()-0.5)*0.5);
+        boardGroup.add(blob);
+      }
+
+      // 1-2 full trees per cell
+      const nTrees = 1 + (rand() < 0.75 ? 1 : 0);
+      for(let t=0;t<nTrees;t++){
+        const g = new THREE.Group();
+        g.position.set(gx(c) + (rand()-0.5)*0.75, 0, gz(r) + (rand()-0.5)*0.55);
+        g.rotation.y = rand()*Math.PI*2;
+        buildPlainTree(g, rand, 1.15 + rand()*0.7, kit);
+        boardGroup.add(g);
+      }
+      // undergrowth
+      if(rand() < 0.7){
+        const g = new THREE.Group();
+        g.position.set(gx(c) + (rand()-0.5)*0.8, 0, gz(r) + (rand()-0.5)*0.6);
+        buildPlainBush(g, rand, kit);
+        boardGroup.add(g);
+      }
+      if(rand() < 0.55){
+        const g = new THREE.Group();
+        g.position.set(gx(c) + (rand()-0.5)*0.9, 0, gz(r) + (rand()-0.5)*0.7);
+        buildPlainTuft(g, rand, kit);
+        boardGroup.add(g);
+      }
+    }
+  }
+
+  // forest continues past the north edge so the belt has no hard border
+  for(let c=0;c<COLS;c++){
+    for(let k=0;k<3;k++){
+      const px = gx(c) + (rand()-0.5)*TILE, pz = gz(0) - TILE*(0.55 + rand()*1.5);
+      const blob = new THREE.Mesh(new THREE.CircleGeometry(TILE*(0.7 + rand()*0.35), 14), kit.forestFloor);
+      blob.rotation.x = -Math.PI/2; blob.position.set(px, 0.003, pz);
+      boardGroup.add(blob);
+      if(rand() < 0.85){
+        const g = new THREE.Group();
+        g.position.set(px, 0, pz); g.rotation.y = rand()*Math.PI*2;
+        buildPlainTree(g, rand, 1.15 + rand()*0.75, kit);
+        boardGroup.add(g);
+      }
+    }
+  }
+
+  // ---------- 2. FIELD DRESSING on open tiles ----------
+  for(let c=0;c<COLS;c++){
+    for(let r=2;r<ROWS;r++){
+      const key = c+","+r;
+      if(PATH_KEY.has(key)) continue;
+      if(!freeTile(c, r)) continue;
+      const pick = rand();
+      const x = gx(c) + (rand()-0.5)*0.55;
+      const z = gz(r) + (rand()-0.5)*0.55;
+      if(pick < 0.34){
+        // grass tuft
+        const g = new THREE.Group(); g.position.set(x, 0, z);
+        buildPlainTuft(g, rand, kit); boardGroup.add(g);
+      } else if(pick < 0.50){
+        // wildflowers
+        const g = new THREE.Group(); g.position.set(x, 0, z);
+        buildPlainFlower(g, rand, kit); boardGroup.add(g);
+      } else if(pick < 0.60){
+        // rock
+        const g = new THREE.Group(); g.position.set(x, 0, z);
+        buildPlainRock(g, rand, kit); boardGroup.add(g);
+        PROP_CELLS.add(key);
+      } else if(pick < 0.70){
+        // lone tree
+        const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rand()*Math.PI*2;
+        buildPlainTree(g, rand, 0.9 + rand()*0.35, kit); boardGroup.add(g);
+        PROP_CELLS.add(key);
+      } else if(pick < 0.80){
+        // bush
+        const g = new THREE.Group(); g.position.set(x, 0, z);
+        buildPlainBush(g, rand, kit); boardGroup.add(g);
+        PROP_CELLS.add(key);
+      }
+    }
+  }
+
+  // bushes + tufts along the forest's south edge to soften the line where it meets the field
+  for(let c=0;c<COLS;c++){
+    for(let k=0;k<2;k++){
+      const g = new THREE.Group();
+      g.position.set(gx(c) + (rand()-0.5)*1.1, 0, gz(1) + TILE*0.55 + (rand()-0.5)*0.35);
+      buildPlainBush(g, rand, kit);
+      boardGroup.add(g);
+    }
+  }
+
+  // ---------- 3. TREES OUTSIDE THE BOARD (depth) ----------
+  const halfW = (COLS/2)*TILE, halfH = (ROWS/2)*TILE;
+  for(let i=0;i<80;i++){
+    const ang = rand()*Math.PI*2;
+    const rad = 11 + rand()*16;
+    const px = Math.cos(ang)*rad*1.15, pz = Math.sin(ang)*rad*0.95;
+    if(Math.abs(px) < halfW + 1.4 && Math.abs(pz) < halfH + 1.4) continue;   // keep the arena clear
+    if(pz > halfH + 0.5 && Math.abs(px) < halfW + 9) continue;               // nothing blocking the camera view
+    const g = new THREE.Group();
+    g.position.set(px, 0, pz);
+    g.rotation.y = rand()*Math.PI*2;
+    buildPlainTree(g, rand, 1.0 + rand()*0.6, kit);
+    boardGroup.add(g);
+  }
+
+  // ---------- 4. DISTANT HILLS on the far horizon ----------
+  const hillMat1 = new THREE.MeshStandardMaterial({color:0x3d6a3c, roughness:1.0, flatShading:true});
+  const hillMat2 = new THREE.MeshStandardMaterial({color:0x4a7747, roughness:1.0, flatShading:true});
+  for(let i=0;i<7;i++){
+    const w = 16 + rand()*14, h = 4 + rand()*5;
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(w/2, h, 7), i%2 ? hillMat1 : hillMat2);
+    hill.position.set(-42 + i*14 + (rand()-0.5)*6, h/2 - 0.2, -30 - rand()*12);
+    hill.rotation.y = rand()*3;
+    boardGroup.add(hill);
+  }
+}
+
 
 function mulberry(a){
   return function(){
@@ -6089,8 +6487,11 @@ function mapPreviewSVG(key){
     `<rect x="${(c*w).toFixed(2)}" y="${(r*h).toFixed(2)}" width="${(w+0.4).toFixed(2)}" height="${(h+0.4).toFixed(2)}" fill="${hex(TH.path)}"/>`
   ).join("");
   const [sc,sr] = cells[0], [ec,er] = cells[cells.length-1];
+  const forestBand = TH.decor === "plain"
+    ? `<rect x="0" y="0" width="74" height="${(h*2).toFixed(2)}" fill="#2f6b2f"/>` : "";
   return `<svg viewBox="0 0 74 52" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <rect x="0" y="0" width="74" height="52" fill="${hex(TH.tile)}"/>
+    ${forestBand}
     ${rects}
     <circle cx="${(sc*w+w/2).toFixed(2)}" cy="${(sr*h+h/2).toFixed(2)}" r="2.6" fill="#8fffa8"/>
     <circle cx="${(ec*w+w/2).toFixed(2)}" cy="${(er*h+h/2).toFixed(2)}" r="2.9" fill="${TH.accent}"/>
