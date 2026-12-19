@@ -1031,24 +1031,6 @@ const plainAssets = (function(){
   A.pathNor  = rep(tex('path_nor.jpg', false), 1);
   A.sky = tex('sky_equirect.jpg');
   A.sky.mapping = THREE.EquirectangularReflectionMapping;
-  A.spr = {
-    tree_a: tex('tree_a.webp'), tree_b: tex('tree_b.webp'), tree_c: tex('tree_c.webp'),
-    bush_a: tex('bush_a.webp'),
-    flower_a: tex('flower_a.webp'), flower_b: tex('flower_b.webp'),
-    grass_b: tex('grass_b.webp'), rock_a: tex('rock_a.webp')
-  };
-  // sprite frame size in world units at scale 1, and the fraction of the frame
-  // below the visible art (so the base of each object sits on the ground)
-  A.frame = {
-    tree_a:  { w:4.44, h:6.66, v0:0.2435 },
-    tree_b:  { w:4.44, h:6.66, v0:0.2435 },
-    tree_c:  { w:4.44, h:6.66, v0:0.2435 },
-    bush_a:  { w:2.41, h:1.81, v0:0.026  },
-    flower_a:{ w:0.59, h:0.47, v0:0.3633 },
-    flower_b:{ w:0.41, h:0.33, v0:0.0859 },
-    grass_b: { w:1.20, h:0.77, v0:0.1979 },
-    rock_a:  { w:0.19, h:0.16, v0:0.0344 }
-  };
   // image-based lighting from the Blender sky (applied only in the plain zone)
   L.load(PLAIN_ASSET_BASE + 'sky_equirect.jpg', t => {
     t.mapping = THREE.EquirectangularReflectionMapping;
@@ -1111,130 +1093,145 @@ const plainSkyTex = plainAssets.sky;
     plainGroup.add(trail);
   }
 
-  /* ---- billboard sprites (crossed quads, alpha cut-out) ---- */
+  /* ---- REAL 3D PROPS: PolyHaven scanned models, decimated + exported as GLB
+         in Blender. Instanced (GPU instancing) per mesh part. ---- */
+  const P3D = 'assets/plain3d/';
+  const gl = new GLTFLoader();
+  const entries = { tree:[], tree_lod:[], shrub:[], flower:[], grass:[], rock:[] };
   const _d = new THREE.Object3D();
-  const lists = {};
-  function addSprite(name, x, gy, z, ry, s, tint){
-    const F = plainAssets.frame[name];
-    _d.position.set(x, gy - F.v0 * F.h * s, z);
-    _d.rotation.set(0, ry, 0);
-    _d.scale.set(s, s, s);
-    _d.updateMatrix();
-    (lists[name] || (lists[name]=[])).push({ m:_d.matrix.clone(), c: tint===undefined?null:new THREE.Color(tint) });
+  function add(key, x, z, s, ry, collide){
+    entries[key].push({ x, y: groundHeight(x,z), z, s, ry });
+    if(collide && key === 'tree') plainColliders.push({ x, z, r: 0.42*s });
   }
-  function crossGeo(w, h){
-    const g = new THREE.BufferGeometry();
-    const hw = w/2;
-    const verts = [
-      -hw,0,0,  hw,0,0,  hw,h,0,  -hw,h,0,
-      0,0,-hw,  0,0,hw,  0,h,hw,  0,h,-hw
-    ];
-    const uv = [0,0, 1,0, 1,1, 0,1,  0,0, 1,0, 1,1, 0,1];
-    g.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
-    g.setIndex([0,1,2, 0,2,3, 4,5,6, 4,6,7]);
-    g.computeVertexNormals();
-    return g;
-  }
-  function buildSprites(name, castShadow){
-    const L = lists[name]; if(!L || !L.length) return;
-    const F = plainAssets.frame[name];
-    const mat = new THREE.MeshBasicMaterial({
-      map: plainAssets.spr[name], alphaTest: 0.42, side: THREE.DoubleSide,
-      transparent: false, fog: true, toneMapped: true
-    });
-    const im = new THREE.InstancedMesh(crossGeo(F.w, F.h), mat, L.length);
-    for(let i=0;i<L.length;i++){ im.setMatrixAt(i, L[i].m); if(L[i].c) im.setColorAt(i, L[i].c); }
-    im.instanceMatrix.needsUpdate = true; if(im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.castShadow = !!castShadow; im.receiveShadow = false;
-    im.frustumCulled = false;
-    plainGroup.add(im);
+  window.__PLAIN3D = { loaded:0, total:6, parts:0 };
+
+  function buildInstanced(key, opts){
+    gl.load(P3D + key + '.glb', gltf => {
+      gltf.scene.updateMatrixWorld(true);
+      let groups = [];
+      if(opts.combine){
+        const parts=[]; gltf.scene.traverse(o=>{ if(o.isMesh) parts.push(o); });
+        groups = [parts];
+      } else {
+        gltf.scene.children.forEach(ch=>{
+          const parts=[]; ch.traverse(o=>{ if(o.isMesh) parts.push(o); });
+          if(parts.length) groups.push(parts);
+        });
+      }
+      const list = entries[key];
+      // bucket instances by variant
+      const buckets = groups.map(()=>[]);
+      list.forEach((e,i)=> buckets[i % groups.length].push(e));
+
+      groups.forEach((parts, gi)=>{
+        const L = buckets[gi]; if(!L.length) return;
+        parts.forEach(m=>{
+          const mat = m.material.clone();
+          mat.side = THREE.DoubleSide;
+          if(mat.transparent || mat.alphaTest > 0 || (mat.map && mat.map.format === THREE.RGBAFormat)){
+            mat.transparent = false; mat.alphaTest = 0.4; mat.depthWrite = true;
+          }
+          mat.shadowSide = THREE.DoubleSide;
+          mat.roughness = 1.0; mat.metalness = 0.0;
+          const im = new THREE.InstancedMesh(m.geometry, mat, L.length);
+          for(let i=0;i<L.length;i++){
+            const e = L[i];
+            _d.position.set(e.x, e.y, e.z);
+            _d.rotation.set(0, e.ry, 0);
+            _d.scale.set(e.s, e.s, e.s);
+            _d.updateMatrix();
+            const mm = new THREE.Matrix4().multiplyMatrices(_d.matrix, m.matrixWorld);
+            im.setMatrixAt(i, mm);
+          }
+          im.instanceMatrix.needsUpdate = true;
+          im.castShadow = !!opts.shadow; im.receiveShadow = !!opts.receive;
+          im.frustumCulled = false;
+          plainGroup.add(im);
+          window.__PLAIN3D.parts++;
+        });
+      });
+      window.__PLAIN3D.loaded++;
+    }, undefined, err => { console.warn('plain3d load failed', key, err); });
   }
 
-  const treeTints = [0xffffff, 0xf8fdf0, 0xf0f8e6, 0xfefbf2];
-  const treeNames = ['tree_a','tree_b','tree_c'];
-  function tree(x, z, s, collide){
-    addSprite(treeNames[(rnd()*3)|0], x, groundHeight(x,z), z, rnd()*6.28, s, treeTints[(rnd()*treeTints.length)|0]);
-    if(collide) plainColliders.push({ x, z, r: 0.38*s });
-  }
-  function bush(x, z, s){
-    addSprite('bush_a', x, groundHeight(x,z), z, rnd()*6.28, s, treeTints[(rnd()*treeTints.length)|0]);
-  }
+  function tree(x, z, s, collide){ add('tree', x, z, s, rnd()*6.28, collide); }
+  function shrub(x, z, s){ add('shrub', x, z, s, rnd()*6.28, false); }
 
   /* ---- forest belt along the north edge (z -54 .. -94) ---- */
-  for(let z=-54; z>=-94; z-=3.0){
-    for(let x=-72; x<=72; x+=3.7){
+  for(let z=-54; z>=-94; z-=3.4){
+    for(let x=-72; x<=72; x+=4.4){
       if(rnd()<0.14) continue;
-      const px=x+(rnd()-0.5)*2.6, pz=z+(rnd()-0.5)*2.2;
+      const px=x+(rnd()-0.5)*3.0, pz=z+(rnd()-0.5)*2.4;
       if(Math.abs(px-trailX(pz)) < 4.6) continue;
-      tree(px, pz, 1.55+rnd()*1.05, true);
+      tree(px, pz, 1.5+rnd()*1.0, true);
     }
   }
   /* ---- second, taller back row so the forest reads deep ---- */
-  for(let z=-62; z>=-94; z-=5.0){
-    for(let x=-72; x<=72; x+=5.2){
-      const px=x+(rnd()-0.5)*4, pz=z+(rnd()-0.5)*3;
+  for(let z=-62; z>=-94; z-=6.0){
+    for(let x=-72; x<=72; x+=6.8){
+      const px=x+(rnd()-0.5)*5, pz=z+(rnd()-0.5)*3.5;
       if(Math.abs(px-trailX(pz)) < 5.2) continue;
-      tree(px, pz, 2.1+rnd()*1.1, false);
+      add('tree_lod', px, pz, 2.0+rnd()*1.1, rnd()*6.28, false);
     }
   }
-  /* ---- understory bushes across the forest floor ---- */
-  for(let i=0;i<300;i++){
+  /* ---- understory shrubs across the forest floor ---- */
+  for(let i=0;i<260;i++){
     const px=(rnd()-0.5)*148, pz=-54-rnd()*40;
     if(Math.abs(px-trailX(pz)) < 2.4) continue;
-    bush(px, pz, 0.5+rnd()*0.55);
+    shrub(px, pz, 0.85+rnd()*0.8);
   }
   /* ---- side grove on the east rise ---- */
-  for(let z=-50; z<=26; z+=6){
-    for(let x=30; x<=68; x+=6){
+  for(let z=-50; z<=26; z+=7){
+    for(let x=30; x<=68; x+=7){
       if(rnd()<0.42) continue;
       const px=x+(rnd()-0.5)*4, pz=z+(rnd()-0.5)*4;
       if(Math.abs(px-trailX(pz)) < 4.5) continue;
-      tree(px, pz, 1.35+rnd()*0.9, true);
+      tree(px, pz, 1.3+rnd()*0.9, true);
     }
   }
   /* ---- lone trees out on the plain ---- */
-  for(let i=0;i<26;i++){
+  for(let i=0;i<22;i++){
     const px=-70+rnd()*140, pz=-44+rnd()*86;
     if(Math.abs(px-trailX(pz)) < 4.5) continue;
-    tree(px, pz, 1.25+rnd()*0.85, true);
+    tree(px, pz, 1.2+rnd()*0.85, true);
   }
-  /* ---- bushes softening the forest edge ---- */
-  for(let x=-72; x<=72; x+=2.3){
-    const px=x+(rnd()-0.5)*1.2, pz=-52.0+(rnd()-0.5)*1.8;
+  /* ---- shrubs softening the forest edge ---- */
+  for(let x=-72; x<=72; x+=2.8){
+    const px=x+(rnd()-0.5)*1.4, pz=-52.0+(rnd()-0.5)*1.8;
     if(Math.abs(px-trailX(pz)) < 2.6) continue;
-    bush(px, pz, 0.48+rnd()*0.4);
+    shrub(px, pz, 0.8+rnd()*0.6);
   }
-  /* ---- scattered bushes, rocks ---- */
-  for(let i=0;i<40;i++){
+  /* ---- scattered shrubs ---- */
+  for(let i=0;i<36;i++){
     const px=-68+rnd()*136, pz=-48+rnd()*92;
     if(Math.abs(px-trailX(pz)) < 3.2) continue;
-    bush(px, pz, 0.55+rnd()*0.45);
+    shrub(px, pz, 0.85+rnd()*0.6);
   }
+  /* ---- rocks ---- */
   for(let i=0;i<80;i++){
     const px=-72+rnd()*144, pz=-94+rnd()*140;
     if(Math.abs(px-trailX(pz)) < 2.6) continue;
-    addSprite('rock_a', px, groundHeight(px,pz), pz, rnd()*6.28, 1.3+rnd()*3.2, 0xffffff);
+    add('rock', px, pz, 2.2+rnd()*4.2, rnd()*6.28, false);
   }
   /* ---- wildflowers ---- */
   for(let i=0;i<170;i++){
     const px=-68+rnd()*136, pz=-50+rnd()*94;
     if(Math.abs(px-trailX(pz)) < 2.2) continue;
-    const nm = rnd()<0.5 ? 'flower_a' : 'flower_b';
-    addSprite(nm, px, groundHeight(px,pz), pz, rnd()*6.28, 0.7+rnd()*0.6, 0xffffff);
+    add('flower', px, pz, 1.2+rnd()*0.9, rnd()*6.28, false);
   }
   /* ---- grass clumps ---- */
-  for(let i=0;i<4200;i++){
+  for(let i=0;i<3200;i++){
     const px=-72+rnd()*144, pz=-95+rnd()*140;
     if(Math.abs(px-trailX(pz)) < 1.7) continue;
-    addSprite('grass_b', px, groundHeight(px,pz), pz, rnd()*6.28, 0.6+rnd()*0.65, rnd()<0.5?0xdcffb0:0xc9f09a);
+    add('grass', px, pz, 1.3+rnd()*1.3, rnd()*6.28, false);
   }
 
-  buildSprites('tree_a', true); buildSprites('tree_b', true); buildSprites('tree_c', true);
-  buildSprites('bush_a', true);
-  buildSprites('rock_a', true);
-  buildSprites('flower_a', false); buildSprites('flower_b', false);
-  buildSprites('grass_b', false);
+  buildInstanced('tree',     { combine:true,  shadow:true,  receive:true });
+  buildInstanced('tree_lod', { combine:true,  shadow:false, receive:false });
+  buildInstanced('shrub',  { combine:false, shadow:true,  receive:true });
+  buildInstanced('rock',   { combine:false, shadow:true,  receive:true });
+  buildInstanced('flower', { combine:false, shadow:false, receive:false });
+  buildInstanced('grass',  { combine:false, shadow:false, receive:false });
 })();
 
 /* ---- zone switching: the city <-> the plain ---- */
