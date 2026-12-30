@@ -1002,6 +1002,7 @@ const plainGroup = new THREE.Group();
 plainGroup.visible = false;
 scene.add(plainGroup);
 const plainColliders = [];
+const plainMats = new Set();
 const PLAIN_PAL = { sky:new THREE.Color(0xa9c4dc), fog:new THREE.Color(0xd2dbe2), fogD:0.0019, glow:0.0 };
 let zone = 'plain';
 const trailX = z => 5.5*Math.sin(z*0.045) + 1.5*Math.sin(z*0.11);
@@ -1147,6 +1148,7 @@ const plainSkyTex = plainAssets.sky;
           im.castShadow = !!opts.shadow; im.receiveShadow = !!opts.receive;
           im.frustumCulled = false;
           plainGroup.add(im);
+          if('envMapIntensity' in mat) plainMats.add(mat);
           window.__PLAIN3D.parts++;
         });
       });
@@ -1234,6 +1236,148 @@ const plainSkyTex = plainAssets.sky;
   buildInstanced('grass',  { combine:false, shadow:false, receive:false });
 })();
 
+/* =========================================================
+   10c. DAY / NIGHT CYCLE (the plain)
+   tod: 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset
+   ========================================================= */
+let tod = 0.33;                       // start mid-morning
+let todSpeed = 1;                     // 1 = real-time cycle
+const DAY_LEN = 240;                  // real seconds for one full day
+const _c1 = new THREE.Color(), _c2 = new THREE.Color();
+const smooth01 = (a,b,x) => { const t = Math.max(0, Math.min(1, (x-a)/(b-a))); return t*t*(3-2*t); };
+function rampC(out, night, low, day, t1, t2){
+  out.copy(night).lerp(low, t1).lerp(day, t2);
+  return out;
+}
+const TODN = {
+  sun:    [new THREE.Color(0x9fb6ff), new THREE.Color(0xff9b52), new THREE.Color(0xfff0d2)],
+  hemiS:  [new THREE.Color(0x1a2740), new THREE.Color(0xffb583), new THREE.Color(0xc4dcff)],
+  hemiG:  [new THREE.Color(0x0a0f18), new THREE.Color(0x4a3226), new THREE.Color(0x4a5a2c)],
+  fog:    [new THREE.Color(0x0a1220), new THREE.Color(0xcf9a78), new THREE.Color(0xd2dbe2)],
+  bgTint: [new THREE.Color(0x0b1226), new THREE.Color(0xffb98a), new THREE.Color(0xffffff)]
+};
+
+/* --- stars, sun disc, moon disc (plain zone only) --- */
+let starField = null, sunDisc = null, moonDisc = null;
+(function buildSkyBodies(){
+  const rnd = (()=>{ let s=8821>>>0; return ()=>{ s=(s*1664525+1013904223)>>>0; return s/4294967296; }; })();
+  const N = 1400, pos = new Float32Array(N*3);
+  for(let i=0;i<N;i++){
+    // upper hemisphere, radius 360
+    const u = rnd(), v = rnd();
+    const th = u * Math.PI * 2;
+    const ph = Math.acos(0.02 + v * 0.98);          // y from horizon to zenith
+    const r = 360;
+    pos[i*3]   = Math.sin(ph)*Math.cos(th)*r;
+    pos[i*3+1] = Math.cos(ph)*r;
+    pos[i*3+2] = Math.sin(ph)*Math.sin(th)*r;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  const m = new THREE.PointsMaterial({ color:0xdfeaff, size:1.7, sizeAttenuation:false,
+    transparent:true, opacity:0, depthWrite:false, fog:false });
+  starField = new THREE.Points(g, m);
+  starField.frustumCulled = false;
+  plainGroup.add(starField);
+
+  const sunMat = new THREE.MeshBasicMaterial({ color:0xfff3c8, fog:false, transparent:true });
+  sunDisc = new THREE.Mesh(new THREE.SphereGeometry(9, 20, 14), sunMat);
+  plainGroup.add(sunDisc);
+
+  const moonMat = new THREE.MeshBasicMaterial({ color:0xe8f0ff, fog:false, transparent:true });
+  moonDisc = new THREE.Mesh(new THREE.SphereGeometry(6, 20, 14), moonMat);
+  plainGroup.add(moonDisc);
+
+  sunDisc.renderOrder = -1; moonDisc.renderOrder = -1; starField.renderOrder = -2;
+})();
+
+function collectPlainMats(){
+  plainMats.clear();
+  plainGroup.traverse(o => {
+    if(!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for(const m of mats) if(m && 'envMapIntensity' in m) plainMats.add(m);
+  });
+}
+let _matsKey = -1;
+function applyTOD(){
+  const key = (window.__PLAIN3D ? window.__PLAIN3D.loaded : 0) + (window.__PLAIN3D ? window.__PLAIN3D.parts : 0);
+  if(key !== _matsKey){ _matsKey = key; collectPlainMats(); }
+  const theta = (tod - 0.25) * Math.PI * 2;
+  const el = Math.sin(theta);                                   // -1 .. 1
+  const t1 = smooth01(-0.14, 0.10, el);                         // night -> horizon
+  const t2 = smooth01(0.16, 0.62, el);                          // horizon -> full day
+  const night = 1 - t1;
+
+  const sd = new THREE.Vector3(Math.cos(theta), Math.max(0.05, el), 0.42).normalize();
+  moon.position.copy(sd).multiplyScalar(150).add(moon.target.position);
+
+  if(zone === 'plain'){
+    rampC(_c1, TODN.sun[0], TODN.sun[1], TODN.sun[2], t1, t2);
+    moon.color.copy(_c1);
+    moon.intensity = 0.16 + 3.7 * t2 + 0.85 * t1 * (1 - t2);
+    moon.castShadow = t2 > 0.06;
+
+    rampC(_c1, TODN.hemiS[0], TODN.hemiS[1], TODN.hemiS[2], t1, t2);
+    hemi.color.copy(_c1);
+    rampC(_c1, TODN.hemiG[0], TODN.hemiG[1], TODN.hemiG[2], t1, t2);
+    hemi.groundColor.copy(_c1);
+    hemi.intensity = 0.13 + 0.14 * t1 + 0.16 * t2;
+
+    rampC(_c1, TODN.fog[0], TODN.fog[1], TODN.fog[2], t1, t2);
+    scene.fog.color.copy(_c1);
+    scene.fog.density = PLAIN_PAL.fogD * (1 + 0.9 * night);
+
+    scene.backgroundIntensity = 0.045 + 0.955 * t2;
+    if('backgroundBlurriness' in scene) scene.backgroundBlurriness = 0.35 * night;
+    if('environmentIntensity' in scene) scene.environmentIntensity = 0.10 + 0.90 * t2;
+    for(const m of plainMats) m.envMapIntensity = 0.12 + 0.88 * t2;
+
+    renderer.toneMappingExposure = 0.92 + 0.14 * t2;
+
+    // celestial bodies
+    sunDisc.position.copy(sd).multiplyScalar(330).add(camera.position);
+    sunDisc.visible = el > -0.09;
+    sunDisc.material.color.setHex(0xffc86b).lerp(new THREE.Color(0xfff6dc), t2);
+    sunDisc.material.opacity = 0.55 + 0.45 * t1;
+    const md = sd.clone().multiplyScalar(-1);
+    moonDisc.position.copy(md).multiplyScalar(330).add(camera.position);
+    moonDisc.visible = el < 0.12;
+    moonDisc.material.opacity = 0.35 + 0.65 * night;
+
+    starField.material.opacity = 0.85 * Math.pow(night, 1.5);
+    starField.visible = night > 0.02;
+  }
+  updateTodChip();
+}
+
+/* --- time chip (bottom-left): tap to skip 2 hours --- */
+let todChip = null;
+function updateTodChip(){
+  if(!todChip) return;
+  const mins = Math.floor(((tod + 1) % 1) * 24 * 60);
+  const hh = String(Math.floor(mins / 60)).padStart(2,'0');
+  const mm = String(mins % 60).padStart(2,'0');
+  const el = Math.sin((tod - 0.25) * Math.PI * 2);
+  const icon = el > 0.06 ? '☀' : '☾';
+  const mob = matchMedia('(pointer: coarse)').matches;
+  todChip.style.bottom = mob ? '178px' : '18px';
+  todChip.style.left = mob ? '26px' : '16px';
+  todChip.textContent = icon + ' ' + hh + ':' + mm;
+}
+function ensureTodChip(){
+  if(todChip) return todChip;
+  todChip = document.createElement('button');
+  todChip.id = 'todChip';
+  todChip.addEventListener('click', () => { tod = (tod + 2/24) % 1; applyTOD(); });
+  todChip.style.cssText = 'position:fixed;z-index:9;padding:7px 14px;border-radius:6px;'+
+    'font-family:Orbitron,sans-serif;font-weight:700;font-size:11px;letter-spacing:2px;'+
+    'color:rgba(255,255,255,.85);cursor:pointer;background:rgba(5,10,18,.72);'+
+    'border:1px solid rgba(0,200,255,.4);backdrop-filter:blur(6px);display:none;pointer-events:auto;';
+  document.body.appendChild(todChip);
+  return todChip;
+}
+
 /* ---- zone switching: the city <-> the plain ---- */
 const CITY_LIGHTS = {
   hemiSky: hemi.color.getHex(), hemiGround: hemi.groundColor.getHex(), hemiI: hemi.intensity,
@@ -1284,6 +1428,7 @@ function setZone(z){
     ['scrim','scrimtop','scanlines','vignette'].forEach(id => { const e=document.getElementById(id); if(e) e.style.display=''; });
     const nz = document.getElementById('noise'); if(nz) nz.style.display = CFG.grain ? 'block' : 'none';
   }
+  applyTOD();
   updateZoneBtn();
 }
 function updateZoneBtn(){
@@ -1536,6 +1681,8 @@ function enterWorld(mode){
   }
   showPause(true);
   showMobileCtl(true);
+  ensureTodChip().style.display = 'block';
+  applyTOD();
   showMoveHint();
   toast(CUSTOM.name ? CUSTOM.name.toUpperCase() : 'DRIFTER');
 }
@@ -1583,6 +1730,7 @@ function leaveWorld(){
   window.__inWorld = false;
   showPause(false);
   showMobileCtl(false);
+  if(todChip) todChip.style.display = 'none';
   const mh = document.getElementById('moveHint'); if(mh) mh.style.display = 'none';
 
   cityGroup.visible = false;
@@ -2352,6 +2500,11 @@ function animate(){
     p.needsUpdate = true;
   }
 
+  if(todSpeed > 0){
+    tod = (tod + dt * todSpeed / DAY_LEN) % 1;
+    applyTOD();
+  }
+
   updatePlayer(dt);
   updateDust(dt);
 
@@ -2601,7 +2754,9 @@ window.DISTORTED = {
   },
   go(action){ const a = ACTIONS[action]; if(a) a(); },
   open(i){ setSelected(i, true); },
-  day(v){ dayMix = v; }, autoDay(v){ dayAuto = !!v; }
+  day(v){ dayMix = v; }, autoDay(v){ dayAuto = !!v; },
+  tod(v){ if(v !== undefined){ tod = ((v % 1) + 1) % 1; applyTOD(); } return +tod.toFixed(3); },
+  todSpeed(v){ if(v !== undefined) todSpeed = v; return todSpeed; }
 };
 </script>
 </body>
