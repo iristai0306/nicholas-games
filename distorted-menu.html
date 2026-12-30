@@ -1535,7 +1535,7 @@ function enterWorld(mode){
     hero.obj.position.set(sp.x, Math.max(0, groundHeight(sp.x, sp.z)), sp.z);
   }
   showPause(true);
-  if(matchMedia('(pointer: coarse)').matches) ensureJumpBtn().style.display = 'block';
+  showMobileCtl(true);
   showMoveHint();
   toast(CUSTOM.name ? CUSTOM.name.toUpperCase() : 'DRIFTER');
 }
@@ -1546,7 +1546,7 @@ function showMoveHint(){
   if(!el){
     el = document.createElement('div');
     el.id = 'moveHint';
-    el.textContent = 'WASD MOVE · SHIFT SPRINT · SPACE JUMP · DRAG TO LOOK';
+    el.textContent = TOUCH_UI ? 'STICK TO MOVE · SPRINT · JUMP · DRAG TO LOOK' : 'WASD MOVE · SHIFT SPRINT · SPACE JUMP · DRAG TO LOOK';
     el.style.cssText = 'position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:9;'+
       'font-family:Orbitron,sans-serif;font-size:10px;letter-spacing:2px;color:rgba(210,245,255,.85);'+
       'padding:8px 16px;background:rgba(5,10,20,.55);border:1px solid rgba(0,200,255,.3);border-radius:6px;'+
@@ -1582,7 +1582,7 @@ function leaveWorld(){
   inWorld = false;
   window.__inWorld = false;
   showPause(false);
-  if(jumpBtnEl) jumpBtnEl.style.display = 'none';
+  showMobileCtl(false);
   const mh = document.getElementById('moveHint'); if(mh) mh.style.display = 'none';
 
   cityGroup.visible = false;
@@ -1914,12 +1914,22 @@ function heroPlay(name, fade = 0.2){
 
 /* mouse look: disabled in this menu */
 
-/* touch: left half = move, right half = look */
-let touchLook = null, touchMove = null;
+/* touch: visible stick on the left, look-drag on the right */
+let touchLook = null, touchMove = null, touchStick = null;
+const TOUCH_UI = matchMedia('(pointer: coarse)').matches;
+
+function inTouchUI(target){
+  return !!(target && target.closest && target.closest('#mctl'));
+}
+
 addEventListener('touchstart', e => {
   for(const t of e.changedTouches){
-    if(t.clientX < innerWidth/2 && !touchMove) touchMove = { id:t.identifier, x:t.clientX, y:t.clientY, dx:0, dy:0 };
-    else if(!touchLook) touchLook = { id:t.identifier, x:t.clientX, y:t.clientY };
+    if(inTouchUI(t.target)) continue;                 // pad/buttons handle themselves
+    if(t.clientX < innerWidth * 0.5 && !TOUCH_UI && !touchMove){
+      touchMove = { id:t.identifier, x:t.clientX, y:t.clientY, dx:0, dy:0 };
+    } else if(!touchLook){
+      touchLook = { id:t.identifier, x:t.clientX, y:t.clientY };
+    }
   }
 }, { passive:true });
 addEventListener('touchmove', e => {
@@ -1935,6 +1945,12 @@ addEventListener('touchmove', e => {
   }
 }, { passive:true });
 addEventListener('touchend', e => {
+  for(const t of e.changedTouches){
+    if(touchMove && t.identifier === touchMove.id) touchMove = null;
+    if(touchLook && t.identifier === touchLook.id) touchLook = null;
+  }
+}, { passive:true });
+addEventListener('touchcancel', e => {
   for(const t of e.changedTouches){
     if(touchMove && t.identifier === touchMove.id) touchMove = null;
     if(touchLook && t.identifier === touchLook.id) touchLook = null;
@@ -1968,22 +1984,112 @@ function updateDust(dt){
   }
 }
 
-/* ---- touch JUMP button (shown in-world on touch devices) ---- */
-let jumpBtnEl = null;
-function ensureJumpBtn(){
-  if(jumpBtnEl) return jumpBtnEl;
-  jumpBtnEl = document.createElement('div');
-  jumpBtnEl.textContent = 'JUMP';
-  jumpBtnEl.style.cssText = 'position:fixed;right:22px;bottom:26px;z-index:9;display:none;'+
-    'padding:16px 22px;border-radius:50%;font-family:Orbitron,sans-serif;font-weight:700;font-size:11px;'+
-    'letter-spacing:2px;color:rgba(255,255,255,.85);background:rgba(5,12,22,.6);'+
-    'border:1px solid rgba(0,229,255,.45);user-select:none;-webkit-user-select:none;touch-action:none;';
+/* ---- mobile controls: stick + SPRINT + JUMP (touch devices, in-world) ---- */
+let jumpBtnEl = null, mctlEl = null, stickEl = null, knobEl = null, sprintBtnEl = null;
+let sprintMobile = false;
+const STICK_R = 52;
+
+function ensureMobileCtl(){
+  if(mctlEl) return mctlEl;
+
+  const css = document.createElement('style');
+  css.textContent = `
+  #mctl{position:fixed;inset:0;z-index:9;display:none;pointer-events:none;
+        font-family:Orbitron,sans-serif;-webkit-user-select:none;user-select:none;}
+  #mstick,#mbtnSprint,#mbtnJump{position:absolute;pointer-events:auto;touch-action:none;
+        border-radius:50%;background:rgba(5,12,22,.42);border:1px solid rgba(0,229,255,.45);
+        box-shadow:0 0 18px rgba(0,200,255,.14), inset 0 0 22px rgba(0,180,255,.10);
+        -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);}
+  #mstick{left:26px;bottom:30px;width:132px;height:132px;}
+  #mstick:before{content:'';position:absolute;inset:24px;border-radius:50%;
+        border:1px dashed rgba(0,229,255,.28);}
+  #mknob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;
+        border-radius:50%;background:rgba(0,224,255,.28);border:1px solid rgba(0,240,255,.65);
+        box-shadow:0 0 14px rgba(0,220,255,.35);transition:background .12s;}
+  #mbtnJump{right:22px;bottom:32px;width:92px;height:92px;display:flex;align-items:center;
+        justify-content:center;font-size:12px;font-weight:700;letter-spacing:1.5px;
+        color:rgba(215,250,255,.92);}
+  #mbtnSprint{right:126px;bottom:46px;width:76px;height:76px;display:flex;align-items:center;
+        justify-content:center;font-size:11px;font-weight:700;letter-spacing:1.2px;
+        color:rgba(215,250,255,.85);}
+  #mbtnSprint.on{background:rgba(0,229,255,.28);color:#eafcff;
+        box-shadow:0 0 26px rgba(0,229,255,.5), inset 0 0 24px rgba(0,229,255,.3);}
+  #mstick.drag{background:rgba(5,18,30,.55);}
+  `;
+  document.head.appendChild(css);
+
+  const wrap = document.createElement('div');
+  wrap.id = 'mctl';
+  wrap.innerHTML = '<div id="mstick"><div id="mknob"></div></div>'+
+                   '<div id="mbtnSprint">SPRINT</div><div id="mbtnJump">JUMP</div>';
+  document.body.appendChild(wrap);
+  mctlEl = wrap;
+  stickEl = wrap.querySelector('#mstick');
+  knobEl  = wrap.querySelector('#mknob');
+  sprintBtnEl = wrap.querySelector('#mbtnSprint');
+  jumpBtnEl = wrap.querySelector('#mbtnJump');
+
+  // --- stick ---
+  const setKnob = (dx, dy) => { knobEl.style.transform = `translate(${dx}px, ${dy}px)`; };
+  const stickStart = e => {
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    const r = stickEl.getBoundingClientRect();
+    touchStick = { id: t.identifier, cx: r.left + r.width/2, cy: r.top + r.height/2 };
+    stickEl.classList.add('drag');
+    knobEl.style.background = 'rgba(0,224,255,.42)';
+    stickMove(e);
+  };
+  const stickMove = e => {
+    if(!touchStick) return;
+    for(const t of e.changedTouches){
+      if(t.identifier !== touchStick.id) continue;
+      let dx = t.clientX - touchStick.cx, dy = t.clientY - touchStick.cy;
+      const d = Math.hypot(dx, dy) || 1;
+      if(d > STICK_R){ dx = dx / d * STICK_R; dy = dy / d * STICK_R; }
+      setKnob(dx, dy);
+      touchMove = { id: touchStick.id, dx: dx / STICK_R * 90, dy: dy / STICK_R * 90 };
+    }
+  };
+  const stickEnd = e => {
+    if(!touchStick) return;
+    for(const t of e.changedTouches){
+      if(t.identifier !== touchStick.id) continue;
+      touchStick = null; touchMove = null;
+      stickEl.classList.remove('drag');
+      knobEl.style.background = 'rgba(0,224,255,.28)';
+      setKnob(0, 0);
+    }
+  };
+  stickEl.addEventListener('touchstart', stickStart, { passive:false });
+  stickEl.addEventListener('touchmove', stickMove, { passive:false });
+  stickEl.addEventListener('touchend', stickEnd, { passive:false });
+  stickEl.addEventListener('touchcancel', stickEnd, { passive:false });
+
+  // --- sprint (tap to toggle) ---
+  const setSprint = on => {
+    sprintMobile = on;
+    keys['ShiftLeft'] = on;
+    sprintBtnEl.classList.toggle('on', on);
+    sprintBtnEl.textContent = on ? 'RUN' : 'SPRINT';
+  };
+  sprintBtnEl.addEventListener('touchstart', e => {
+    e.preventDefault(); setSprint(!sprintMobile);
+  }, { passive:false });
+
+  // --- jump ---
   jumpBtnEl.addEventListener('touchstart', e => {
-    e.preventDefault(); keys['Space'] = true;
+    e.preventDefault();
+    keys['Space'] = true;
     setTimeout(() => { keys['Space'] = false; }, 180);
   }, { passive:false });
-  document.body.appendChild(jumpBtnEl);
-  return jumpBtnEl;
+
+  return wrap;
+}
+
+function showMobileCtl(on){
+  if(on && TOUCH_UI){ ensureMobileCtl().style.display = 'block'; if(mctlEl) mctlEl.style.display = 'block'; }
+  else if(mctlEl) mctlEl.style.display = 'none';
 }
 
 /* =========================================================
@@ -2483,6 +2589,15 @@ window.DISTORTED = {
       const d = player.pos.clone().sub(before);
       console.log('MOVETEST ' + JSON.stringify({ dx:+d.x.toFixed(3), dz:+d.z.toFixed(3), yaw:+player.yaw.toFixed(3) }));
     }, 900);
+  },
+  sim(o={}){
+    const n = o.n || 1, dt = o.dt || 1/60;
+    if(o.touch) touchMove = { id:1, dx:o.touch.dx||0, dy:o.touch.dy||0 };
+    for(const k of (o.keys||[])) keys[k] = true;
+    for(let i=0;i<n;i++) updatePlayer(dt);
+    for(const k of (o.keys||[])) keys[k] = false;
+    touchMove = null;
+    return { pos: player.pos.toArray().map(v=>+v.toFixed(2)), yaw:+player.yaw.toFixed(3) };
   },
   go(action){ const a = ACTIONS[action]; if(a) a(); },
   open(i){ setSelected(i, true); },
