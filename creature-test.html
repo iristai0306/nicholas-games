@@ -34,6 +34,21 @@
     #meterWrap{width:186px}
     #toast{top:auto;bottom:170px;right:50%;transform:translateX(50%)}
   }
+
+  #adminBtn{position:fixed;right:14px;top:14px;z-index:20;padding:8px 12px;background:rgba(10,22,18,.85);border:1px solid #2a4a44;border-radius:8px;color:#cfe3d2;font:600 12px ui-monospace,Menlo,monospace;cursor:pointer;user-select:none}
+  #adminBtn:active{background:#1d3a30}
+  #admin{display:none;position:fixed;right:14px;top:56px;z-index:21;width:290px;max-height:72vh;overflow-y:auto;padding:12px;background:rgba(5,12,10,.94);border:1px solid #2a4a44;border-radius:10px;font-size:11px;line-height:1.5}
+  #admin.open{display:block}
+  #admin h3{margin:0 0 8px;font-size:12px;color:#8ee6a0;letter-spacing:.04em}
+  #admin .row{display:flex;align-items:center;gap:8px;margin:3px 0}
+  #admin .row span{flex:1;color:#9ab}
+  #admin .row input[type=number]{width:64px;background:#0b1a16;border:1px solid #2a4a44;border-radius:5px;color:#d8f5e0;font:11px ui-monospace,monospace;padding:2px 4px}
+  #admin .row input[type=range]{width:120px}
+  #admin .row b{width:42px;text-align:right;color:#cfe3d2}
+  #admin hr{border:0;border-top:1px solid #1d3440;margin:9px 0}
+  #admin button{background:#14261f;border:1px solid #2a4a44;border-radius:6px;color:#cfe3d2;font:11px ui-monospace,monospace;padding:5px 9px;cursor:pointer}
+  #admin button:active{background:#1d3a30}
+  #admin .btns{display:flex;gap:6px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -46,7 +61,7 @@
   <div style="color:#6f8">cycle <b id="hCycle">nap</b></div>
 </div>
 <div id="help">
-  <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>mouse</kbd> look<br>
+  <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>drag</kbd> look · <kbd>`</kbd> admin<br>
   <kbd>1</kbd> RUN <kbd>2</kbd> TURN <kbd>3</kbd> JUMP <kbd>4</kbd> BITE<br>
   <kbd>5</kbd> WALK <kbd>6</kbd> CURL <kbd>7</kbd> UNFURL <kbd>8</kbd> STRETCH<br>
   <kbd>Space</kbd> force awake · <kbd>N</kbd> force nap · <kbd>P</kbd> AI on/off
@@ -61,7 +76,39 @@
   <div class="tbtn" id="btnAwake">AWAKE</div>
   <div class="tbtn" id="btnNap">NAP</div>
 </div>
+<div id="adminBtn">⚙ ADMIN</div>
+<div id="admin">
+  <h3>ADMIN — TEST VALUES</h3>
+  <div class="row"><span>player walk</span><input type="number" step="0.1" id="c_walkSpeed"></div>
+  <div class="row"><span>player sprint</span><input type="number" step="0.1" id="c_sprintSpeed"></div>
+  <hr>
+  <div class="row"><span>hound roam spd</span><input type="number" step="0.1" id="c_roamSpeed"></div>
+  <div class="row"><span>hound stalk spd</span><input type="number" step="0.1" id="c_stalkSpeed"></div>
+  <div class="row"><span>hound dart spd</span><input type="number" step="0.1" id="c_dartSpeed"></div>
+  <div class="row"><span>hound turn</span><input type="number" step="0.5" id="c_houndTurn"></div>
+  <hr>
+  <div class="row"><span>awake &lt;5m</span><input type="number" step="1" id="c_rateClose"></div>
+  <div class="row"><span>awake 5-12m</span><input type="number" step="1" id="c_rateMid"></div>
+  <div class="row"><span>awake 12-18m</span><input type="number" step="1" id="c_rateFar"></div>
+  <div class="row"><span>drain</span><input type="number" step="1" id="c_rateDrain"></div>
+  <div class="row"><span>sprint bonus</span><input type="number" step="1" id="c_sprintBonus"></div>
+  <hr>
+  <div class="row"><span>wake at</span><input type="number" step="5" id="c_wakeAt"></div>
+  <div class="row"><span>stalk at</span><input type="number" step="5" id="c_stalkAt"></div>
+  <div class="row"><span>calm below</span><input type="number" step="5" id="c_calmAt"></div>
+  <div class="row"><span>dart dist</span><input type="number" step="1" id="c_dartDist"></div>
+  <div class="row"><span>dart chance</span><input type="number" step="0.05" id="c_dartChance"></div>
+  <hr>
+  <div class="row"><span>nap min (s)</span><input type="number" step="1" id="c_napMin"></div>
+  <div class="row"><span>nap max (s)</span><input type="number" step="1" id="c_napMax"></div>
+  <div class="row"><span>roam min (s)</span><input type="number" step="1" id="c_roamMin"></div>
+  <div class="row"><span>roam max (s)</span><input type="number" step="1" id="c_roamMax"></div>
+  <div class="row"><span>re-nap chance</span><input type="number" step="0.05" id="c_renapChance"></div>
+  <hr>
+  <div class="btns"><button id="aAI">AI on/off</button><button id="aAwake">awake 100</button><button id="aNap">nap</button></div>
+</div>
 <div id="toast"></div>
+<div id="err" style="display:none;position:fixed;left:50%;bottom:14px;transform:translateX(-50%);max-width:90vw;padding:8px 12px;background:#3a1414;border:1px solid #a44;border-radius:8px;color:#fbb;font:11px monospace;z-index:30"></div>
 <script type="importmap">
 {
   "imports": {
@@ -73,6 +120,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+window.addEventListener('error', (ev) => { const e = document.getElementById('err'); if (e) { e.style.display='block'; e.textContent = 'JS error: ' + ev.message; } });
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -138,6 +186,33 @@ let hound = null, mixer = null, actions = {}, current = null;
 const HOUND_RADIUS = 16;
 let spawnHome = new THREE.Vector3(0, 0, 1);
 
+
+// ---------- tunable test config (admin panel edits these live)
+const CFG = {
+  walkSpeed: 3.2, sprintSpeed: 6.5,
+  roamSpeed: 1.25, stalkSpeed: 2.6, dartSpeed: 6.4, houndTurn: 3.0,
+  rateClose: 60, rateMid: 22, rateFar: 6, rateDrain: -6, sprintBonus: 26,
+  wakeAt: 55, stalkAt: 60, calmAt: 25, dartDist: 11, dartChance: 0.55,
+  napMin: 14, napMax: 36, roamMin: 9, roamMax: 19, renapChance: 0.35
+};
+window.CFG = CFG;
+(function bindAdmin() {
+  const ids = Object.keys(CFG);
+  for (const id of ids) {
+    const el = document.getElementById('c_' + id);
+    if (!el) continue;
+    el.value = CFG[id];
+    const set = () => { const v = parseFloat(el.value); if (!isNaN(v)) CFG[id] = v; };
+    el.addEventListener('input', set);
+    el.addEventListener('change', set);
+  }
+  const panel = document.getElementById('admin');
+  document.getElementById('adminBtn').addEventListener('click', () => panel.classList.toggle('open'));
+  document.getElementById('aAI').addEventListener('click', () => { houndAI.aiOn = !houndAI.aiOn; toast('AI ' + (houndAI.aiOn ? 'ON' : 'OFF')); });
+  document.getElementById('aAwake').addEventListener('click', () => { houndAI.awake = 100; toast('awake 100'); });
+  document.getElementById('aNap').addEventListener('click', () => { houndAI.awake = 0; setState('NAP'); toast('nap'); });
+})();
+
 const ui = {
   state: document.getElementById('hState'), clip: document.getElementById('hClip'),
   dist: document.getElementById('hDist'), time: document.getElementById('hTime'),
@@ -185,7 +260,7 @@ loader.load('assets/monsters/bramblehound_anim.glb', (gltf) => {
   houndAI.napTimer = 6 + Math.random() * 6;
   play('CURL', { once: true, restart: true });
   setTimeout(() => { if (houndAI.state === 'NAP') play('CURL', { once: true, restart: true }); }, 10);
-}, undefined, (err) => { console.error(err); toast('load failed: ' + err.message); });
+}, undefined, (err) => { console.error(err); const e = document.getElementById('err'); e.style.display='block'; e.textContent = 'GLB load failed: ' + (err && err.message || err); });
 
 // ---------- AI state machine
 const houndAI = {
@@ -216,7 +291,7 @@ function setState(s) {
   ui.state.textContent = s;
   if (s === 'NAP') {
     play('CURL', { once: true, restart: true });
-    houndAI.napTimer = 14 + Math.random() * 22;
+    houndAI.napTimer = CFG.napMin + Math.random() * Math.max(1, CFG.napMax - CFG.napMin);
     ui.cycle.textContent = 'nap';
   } else if (s === 'UNFURL') {
     play('UNFURL', { once: true, restart: true });
@@ -225,7 +300,7 @@ function setState(s) {
     play('STRETCH', { once: true, restart: true });
   } else if (s === 'ROAM') {
     pickRoamTarget();
-    houndAI.roamTimer = 9 + Math.random() * 10;
+    houndAI.roamTimer = CFG.roamMin + Math.random() * Math.max(1, CFG.roamMax - CFG.roamMin);
     play('WALK');
     ui.cycle.textContent = 'roam';
   } else if (s === 'STALK') {
@@ -240,10 +315,10 @@ function setState(s) {
 function moveHound(dt) {
   if (!hound) return;
   const pos = hound.position;
-  let target = null, speed = 0, turnRate = 3;
+  let target = null, speed = 0, turnRate = CFG.houndTurn;
 
   if (houndAI.state === 'ROAM') {
-    target = houndAI.roamTarget; speed = 1.25;
+    target = houndAI.roamTarget; speed = CFG.roamSpeed;
   } else if (houndAI.state === 'STALK') {
     target = player.pos; speed = 1.6;
     // circle-ish: aim at a point offset to the side
@@ -255,9 +330,9 @@ function moveHound(dt) {
       const ang = Math.atan2(pos.x - player.pos.x, pos.z - player.pos.z) + 0.9 * dt * 2;
       target = new THREE.Vector3(player.pos.x + Math.sin(ang) * 9, 0, player.pos.z + Math.cos(ang) * 9);
     }
-    speed = 2.6;
+    speed = CFG.stalkSpeed;
   } else if (houndAI.state === 'DART') {
-    target = player.pos; speed = 6.4; turnRate = 8;
+    target = player.pos; speed = CFG.dartSpeed; turnRate = 8;
   }
 
   if (target) {
@@ -296,33 +371,33 @@ function updateAI(dt) {
   // --- awake meter
   const sleeping = (st === 'NAP');
   let rate = 0;
-  if (dist < 4.5) rate = 60;
-  else if (dist < 12) rate = 22;
-  else if (dist < 18) rate = 6;
-  else rate = -6;
-  if (player.sprinting && dist < 18) rate += 26;
+  if (dist < 4.5) rate = CFG.rateClose;
+  else if (dist < 12) rate = CFG.rateMid;
+  else if (dist < 18) rate = CFG.rateFar;
+  else rate = CFG.rateDrain;
+  if (player.sprinting && dist < 18) rate += CFG.sprintBonus;
   if (sleeping && dist > 6 && !player.sprinting) rate = Math.min(rate, 0) - 3; // quiet near a sleeping one is safe
   houndAI.awake = Math.max(0, Math.min(100, houndAI.awake + rate * dt));
 
   // --- state logic
   if (st === 'NAP') {
     houndAI.napTimer -= dt;
-    if (houndAI.awake >= 55 || houndAI.napTimer <= 0) setState('UNFURL');
+    if (houndAI.awake >= CFG.wakeAt || houndAI.napTimer <= 0) setState('UNFURL');
   } else if (st === 'UNFURL') {
     if (ui.clip.textContent === 'UNFURL' && current && current.time >= current.getClip().duration - 0.05) setState('STRETCH');
   } else if (st === 'STRETCH') {
     if (current && current.time >= current.getClip().duration - 0.05) setState('ROAM');
   } else if (st === 'ROAM') {
     houndAI.roamTimer -= dt;
-    if (houndAI.awake >= 60) setState('STALK');
+    if (houndAI.awake >= CFG.stalkAt) setState('STALK');
     else if (houndAI.roamTimer <= 0) {
       // sometimes it just keeps roaming
-      if (Math.random() < 0.35) setState('NAP');
+      if (Math.random() < CFG.renapChance) setState('NAP');
       else { pickRoamTarget(); houndAI.roamTimer = 8 + Math.random() * 10; }
     }
   } else if (st === 'STALK') {
-    if (houndAI.awake < 25) setState('ROAM');
-    else if (dist < 11 && Math.random() < dt * 0.55) setState('DART');
+    if (houndAI.awake < CFG.calmAt) setState('ROAM');
+    else if (dist < CFG.dartDist && Math.random() < dt * CFG.dartChance) setState('DART');
   } else if (st === 'DART') {
     if (houndAI.tickIntoBite) {
       houndAI.tickIntoBite = false;
@@ -341,10 +416,32 @@ function updateAI(dt) {
 const keys = {};
 let locked = false;
 const lockEl = document.getElementById('lock');
-lockEl.addEventListener('click', () => { if (!isTouch) canvas.requestPointerLock(); });
-document.addEventListener('pointerlockchange', () => {
-  locked = document.pointerLockElement === canvas;
-  lockEl.style.display = locked ? 'none' : 'block';
+let started = false;
+let dragLook = false, dragX = 0, dragY = 0;
+function startGame() {
+  if (started) return;
+  started = true;
+  lockEl.style.display = 'none';
+  toast('started — drag to look, WASD to move');
+}
+// click ANYWHERE (overlay, canvas, anywhere) starts the range
+document.addEventListener('pointerdown', (e) => {
+  if (!started) { startGame(); }
+  if (e.target === canvas && !isTouch) { dragLook = true; dragX = e.clientX; dragY = e.clientY; }
+}, true);
+document.addEventListener('pointerup', () => { dragLook = false; });
+document.addEventListener('pointercancel', () => { dragLook = false; });
+document.addEventListener('pointermove', (e) => {
+  if (dragLook) {
+    player.yaw -= (e.clientX - dragX) * 0.004;
+    player.pitch -= (e.clientY - dragY) * 0.004;
+    player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+    dragX = e.clientX; dragY = e.clientY;
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (!started && (e.code === 'KeyW' || e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyD')) startGame();
+  if (e.code === 'Backquote') document.getElementById('admin').classList.toggle('open');
 });
 document.addEventListener('keydown', (e) => {
   keys[e.code] = true;
@@ -455,7 +552,7 @@ if (isTouch) {
 
 function updatePlayer(dt) {
   const sprint = keys['ShiftLeft'] || keys['ShiftRight'] || touchSprint;
-  const speed = sprint ? 6.5 : 3.2;
+  const speed = sprint ? CFG.sprintSpeed : CFG.walkSpeed;
   player.sprinting = !!sprint;
   const f = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const r = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
