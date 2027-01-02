@@ -309,6 +309,7 @@
         <div class="row"><label>Strafe Right</label><button class="keybind" data-bind="right">D</button></div>
         <div class="row"><label>Sprint</label><button class="keybind" data-bind="sprint">SHIFT</button></div>
         <div class="row"><label>Jump</label><button class="keybind" data-bind="jump">SPACE</button></div>
+        <div class="row"><label>Crouch</label><button class="keybind" data-bind="crouch">C</button></div>
 
         <div class="setting-title">Camera / View</div>
         <div class="row"><label>Look Up</label><button class="keybind" data-bind="lookUp">↑</button></div>
@@ -1682,6 +1683,7 @@ function enterWorld(mode){
   player.pitch = -0.02;
   player.face = Math.PI;
   player.jumpH = 0; player.vy = 0; player.air = false; player.landT = 0; player.turnRate = 0;
+  player.crouch = false; player.crouchT = 0;
 
   if(hero.obj){
     hero.obj.visible = true;
@@ -1759,6 +1761,7 @@ function leaveWorld(){
   player.pos.set(0, 1.75, 34);
   player.vel.set(0,0,0);
   player.jumpH = 0; player.vy = 0; player.air = false; player.landT = 0;
+  player.crouch = false; player.crouchT = 0;
   openMenuUI();
 }
 
@@ -1833,7 +1836,7 @@ bindToggle('t-aim','aimMode');
    CONTROLS: KEY BINDINGS
    ===================== */
 const DEFAULT_KEYS = {
-  forward:'W', back:'S', left:'A', right:'D', sprint:'SHIFT', jump:'SPACE',
+  forward:'W', back:'S', left:'A', right:'D', sprint:'SHIFT', jump:'SPACE', crouch:'C',
   lookUp:'↑', lookDown:'↓', lookLeft:'←', lookRight:'→',
   interact:'E', attack:'LMB', ability:'F', inventory:'I', map:'M', pause:'ESC'
 };
@@ -1953,7 +1956,8 @@ const player = {
   bobT: 0,
   jumpH: 0, vy: 0, air: false, jumpHold: false, landT: 0,
   dustT: 0,
-  speed: 2.4, sprint: 5.1, height: 1.75
+  crouch: false, crouchT: 0,
+  speed: 2.4, sprint: 5.1, crouchSpeed: 1.15, height: 1.75
 };
 const PHYS = {
   accel: 18,      // ground acceleration units/s^2
@@ -1968,6 +1972,7 @@ const ANIM_SPEED = { Walk: 2.05, Run: 4.15, CrouchWalk: 0.55 };
 const keys = Object.create(null);
 addEventListener('keydown', e => {
   keys[e.code] = true;
+  if(inWorld && e.code === 'KeyC' && !listeningBtn){ player.crouch = !player.crouch; }
   if(inWorld && ['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup',   e => { keys[e.code] = false; });
@@ -2141,7 +2146,7 @@ function updateDust(dt){
 }
 
 /* ---- mobile controls: stick + SPRINT + JUMP (touch devices, in-world) ---- */
-let jumpBtnEl = null, mctlEl = null, stickEl = null, knobEl = null, sprintBtnEl = null;
+let jumpBtnEl = null, mctlEl = null, stickEl = null, knobEl = null, sprintBtnEl = null, crouchBtnEl = null;
 let sprintMobile = false;
 const STICK_R = 52;
 
@@ -2152,7 +2157,7 @@ function ensureMobileCtl(){
   css.textContent = `
   #mctl{position:fixed;inset:0;z-index:9;display:none;pointer-events:none;
         font-family:Orbitron,sans-serif;-webkit-user-select:none;user-select:none;}
-  #mstick,#mbtnSprint,#mbtnJump{position:absolute;pointer-events:auto;touch-action:none;
+  #mstick,#mbtnSprint,#mbtnJump,#mbtnCrouch{position:absolute;pointer-events:auto;touch-action:none;
         border-radius:50%;background:rgba(5,12,22,.42);border:1px solid rgba(0,229,255,.45);
         box-shadow:0 0 18px rgba(0,200,255,.14), inset 0 0 22px rgba(0,180,255,.10);
         -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);}
@@ -2165,6 +2170,8 @@ function ensureMobileCtl(){
   #mbtnJump{right:22px;bottom:32px;width:92px;height:92px;display:flex;align-items:center;
         justify-content:center;font-size:12px;font-weight:700;letter-spacing:1.5px;
         color:rgba(215,250,255,.92);}
+  #mbtnCrouch{right:22px;bottom:140px;width:92px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;letter-spacing:1.2px;color:rgba(215,250,255,.85);}
+  #mbtnCrouch.on{background:rgba(0,229,255,.28);color:#eafcff;box-shadow:0 0 26px rgba(0,229,255,.5), inset 0 0 24px rgba(0,229,255,.3);}
   #mbtnSprint{right:126px;bottom:46px;width:76px;height:76px;display:flex;align-items:center;
         justify-content:center;font-size:11px;font-weight:700;letter-spacing:1.2px;
         color:rgba(215,250,255,.85);}
@@ -2177,13 +2184,14 @@ function ensureMobileCtl(){
   const wrap = document.createElement('div');
   wrap.id = 'mctl';
   wrap.innerHTML = '<div id="mstick"><div id="mknob"></div></div>'+
-                   '<div id="mbtnSprint">SPRINT</div><div id="mbtnJump">JUMP</div>';
+                   '<div id="mbtnSprint">SPRINT</div><div id="mbtnJump">JUMP</div><div id="mbtnCrouch">CROUCH</div>';
   document.body.appendChild(wrap);
   mctlEl = wrap;
   stickEl = wrap.querySelector('#mstick');
   knobEl  = wrap.querySelector('#mknob');
   sprintBtnEl = wrap.querySelector('#mbtnSprint');
   jumpBtnEl = wrap.querySelector('#mbtnJump');
+  crouchBtnEl = wrap.querySelector('#mbtnCrouch');
 
   // --- stick ---
   const setKnob = (dx, dy) => { knobEl.style.transform = `translate(${dx}px, ${dy}px)`; };
@@ -2231,6 +2239,13 @@ function ensureMobileCtl(){
   };
   sprintBtnEl.addEventListener('touchstart', e => {
     e.preventDefault(); setSprint(!sprintMobile);
+  }, { passive:false });
+
+  // --- crouch (tap to toggle) ---
+  crouchBtnEl.addEventListener('touchstart', e => {
+    e.preventDefault();
+    player.crouch = !player.crouch;
+    crouchBtnEl.classList.toggle('on', player.crouch);
   }, { passive:false });
 
   // --- jump ---
@@ -2289,8 +2304,8 @@ function updatePlayer(dt){
     dzDir = tmpF.z * nz + tmpR.z * nx;
   }
 
-  const sprint = keys['ShiftLeft'] || keys['ShiftRight'];
-  const baseSpeed = sprint ? player.sprint : player.speed;
+  const sprint = (keys['ShiftLeft'] || keys['ShiftRight']) && !player.crouch;
+  const baseSpeed = player.crouch ? player.crouchSpeed : (sprint ? player.sprint : player.speed);
 
   // --- slope: going uphill slows you, downhill speeds you up a touch ---
   let slopeMul = 1;
@@ -2302,7 +2317,7 @@ function updatePlayer(dt){
   const speed = baseSpeed * slopeMul * moveMag;
 
   // --- jump / gravity ---
-  if(!player.air && keys['Space']){
+  if(!player.air && keys['Space'] && !player.crouch){
     player.air = true; player.jumpH = 0; player.vy = PHYS.jumpV; player.jumpHold = true;
     spawnDust(player.pos.x, player.pos.z, 7, 1.4);
   }
@@ -2353,7 +2368,8 @@ function updatePlayer(dt){
   // --- ground follow (eye height = body height + ground + jump) ---
   const gh = Math.max(0, groundHeight(next.x, next.z));
   player.pos.x = next.x; player.pos.z = next.z;
-  const eyeY = player.height + gh + player.jumpH;
+  player.crouchT += ((player.crouch ? 1 : 0) - player.crouchT) * Math.min(1, dt*10);
+  const eyeY = (player.height - 0.62 * player.crouchT) + gh + player.jumpH;
   player.pos.y += (eyeY - player.pos.y) * Math.min(1, dt*14);
 
   // --- face the direction you're actually moving (mesh forward = +Z) ---
@@ -2400,12 +2416,14 @@ function updatePlayer(dt){
     hero.obj.scale.set(sxz, sy, sxz);
 
     if(player.air) heroPlay('Air', 0.12);
+    else if(player.crouch) heroPlay(spd > 0.25 ? 'CrouchWalk' : 'CrouchIdle', 0.16);
     else if(sprint && spd > 1.6) heroPlay('Run');
     else if(spd > 0.45) heroPlay('Walk');
     else heroPlay('Idle');
     if(hero.current){
       if(hero.current === hero.actions.Walk) hero.current.timeScale = Math.min(1.5, Math.max(0.75, spd / ANIM_SPEED.Walk));
       else if(hero.current === hero.actions.Run) hero.current.timeScale = Math.min(1.5, Math.max(0.8, spd / ANIM_SPEED.Run));
+      else if(hero.current === hero.actions.CrouchWalk) hero.current.timeScale = Math.min(1.5, Math.max(0.6, spd / ANIM_SPEED.CrouchWalk));
       else hero.current.timeScale = 1;
     }
   }
