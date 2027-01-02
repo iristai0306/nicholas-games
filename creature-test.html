@@ -110,6 +110,10 @@
   <div class="row"><span>calm below</span><input type="number" step="5" id="c_calmAt"></div>
   <div class="row"><span>dart dist</span><input type="number" step="1" id="c_dartDist"></div>
   <div class="row"><span>dart chance</span><input type="number" step="0.05" id="c_dartChance"></div>
+  <div class="row"><span>bite cooldown (s)</span><input type="number" step="0.1" id="c_biteCooldown"></div>
+  <div class="row"><span>recover time (s)</span><input type="number" step="0.1" id="c_recoverTime"></div>
+  <div class="row"><span>retreat speed</span><input type="number" step="0.1" id="c_retreatSpeed"></div>
+  <div class="row"><span>dart max time (s)</span><input type="number" step="0.1" id="c_dartMaxTime"></div>
   <hr>
   <div class="row"><span>nap min (s)</span><input type="number" step="1" id="c_napMin"></div>
   <div class="row"><span>nap max (s)</span><input type="number" step="1" id="c_napMax"></div>
@@ -207,7 +211,8 @@ const CFG = {
   wakeAt: 55, wakeReset: 25, stalkAt: 60, calmAt: 25, dartDist: 11, dartChance: 0.55,
   napMin: 14, napMax: 36, roamMin: 9, roamMax: 19, renapChance: 0.35,
   groggyFactor: 0.4, groggyTime: 1.6,
-  visionFov: 130, visionBehindMul: 0.12, visionNear: 3.0
+  visionFov: 130, visionBehindMul: 0.12, visionNear: 3.0,
+  biteCooldown: 2.2, recoverTime: 1.1, retreatSpeed: 1.5, dartMaxTime: 1.5
 };
 window.CFG = CFG;
 window.__CT = {};
@@ -288,7 +293,8 @@ const houndAI = {
   roamTarget: new THREE.Vector3(),
   tick: 0,
   groggy: 0,
-  awaiting: true,
+  dartCooldown: 0, dartTarget: new THREE.Vector3(), dartT: 0,
+  recoverT: 0, awaiting: true,
   aiOn: true,
   finishedQueue: [],
   onFinished() {
@@ -328,7 +334,21 @@ function setState(s) {
     play('TURN');
     ui.cycle.textContent = 'stalk';
   } else if (s === 'DART') {
+    houndAI.dartTarget.copy(player.pos);
+    houndAI.dartTarget.y = 0;
+    houndAI.dartT = CFG.dartMaxTime;
+    houndAI.dartCooldown = CFG.biteCooldown;
     play('RUN');
+    ui.cycle.textContent = 'dart';
+  } else if (s === 'BITE') {
+    play('BITE', { once: true, restart: true });
+    houndAI.biteHold = 0.55;
+    ui.cycle.textContent = 'bite';
+  } else if (s === 'RECOVER') {
+    houndAI.recoverT = CFG.recoverTime;
+    houndAI.dartCooldown = Math.max(houndAI.dartCooldown, CFG.biteCooldown);
+    play('WALK');
+    ui.cycle.textContent = 'recover';
   }
 }
 
@@ -353,23 +373,39 @@ function moveHound(dt) {
     }
     speed = CFG.stalkSpeed;
   } else if (houndAI.state === 'DART') {
-    target = player.pos; speed = CFG.dartSpeed; turnRate = 8;
+    target = houndAI.dartTarget; speed = CFG.dartSpeed; turnRate = 8;
+  } else if (houndAI.state === 'RECOVER') {
+    // back off while keeping eyes on the player
+    const ax = pos.x - player.pos.x, az = pos.z - player.pos.z;
+    const al = Math.hypot(ax, az) || 1;
+    pos.x += (ax / al) * CFG.retreatSpeed * dt;
+    pos.z += (az / al) * CFG.retreatSpeed * dt;
+    pos.x = Math.max(-48, Math.min(48, pos.x)); pos.z = Math.max(-48, Math.min(48, pos.z));
+    const wantYaw = Math.atan2(-ax, -az);
+    let dy = wantYaw - hound.rotation.y;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    hound.rotation.y += Math.max(-turnRate * dt, Math.min(turnRate * dt, dy));
+    hound.position.y = 0;
+    return;
   }
 
   if (target) {
     const dir = new THREE.Vector3(target.x - pos.x, 0, target.z - pos.z);
     const dl = dir.length();
+    let dy = 0;
     if (dl > 0.05) {
       dir.divideScalar(dl);
       const wantYaw = Math.atan2(dir.x, dir.z);
-      let dy = wantYaw - hound.rotation.y;
+      dy = wantYaw - hound.rotation.y;
       while (dy > Math.PI) dy -= Math.PI * 2;
       while (dy < -Math.PI) dy += Math.PI * 2;
       hound.rotation.y += Math.max(-turnRate * dt, Math.min(turnRate * dt, dy));
     }
     if (houndAI.state === 'DART') {
+      const facing = Math.abs(dy) < 0.5;            // lined up before it charges
       if (dl < 2.2) { houndAI.tickIntoBite = true; }
-      else pos.addScaledVector(dir, speed * dt);
+      else if (facing) pos.addScaledVector(dir, speed * dt);
     } else if (houndAI.state === 'STALK') {
       pos.addScaledVector(dir, speed * dt);
       pos.x = Math.max(-48, Math.min(48, pos.x)); pos.z = Math.max(-48, Math.min(48, pos.z));
@@ -462,19 +498,23 @@ function updateAI(dt) {
       else { pickRoamTarget(); houndAI.roamTimer = 8 + Math.random() * 10; }
     }
   } else if (st === 'STALK') {
+    houndAI.dartCooldown = Math.max(0, houndAI.dartCooldown - dt);
     if (houndAI.awake < CFG.calmAt) setState('ROAM');
-    else if (dist < CFG.dartDist && Math.random() < dt * CFG.dartChance) setState('DART');
+    else if (dist < CFG.dartDist && houndAI.dartCooldown <= 0 && Math.random() < dt * CFG.dartChance) setState('DART');
   } else if (st === 'DART') {
+    houndAI.dartT -= dt;
     if (houndAI.tickIntoBite) {
       houndAI.tickIntoBite = false;
-      play('BITE', { once: true, restart: true });
-      houndAI.state = 'BITE'; ui.state.textContent = 'BITE';
-      houndAI.biteHold = 0.55;
+      setState('BITE');
+    } else if (houndAI.dartT <= 0 || houndAI.awake < 15) {
+      setState('STALK');                       // gave up the charge
     }
-    if (houndAI.awake < 15) setState('ROAM');
   } else if (st === 'BITE') {
     houndAI.biteHold -= dt;
-    if (houndAI.biteHold <= 0) { setState('STALK'); }
+    if (houndAI.biteHold <= 0) setState('RECOVER');
+  } else if (st === 'RECOVER') {
+    houndAI.recoverT -= dt;
+    if (houndAI.recoverT <= 0) setState('STALK');
   }
 }
 
