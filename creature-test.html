@@ -213,7 +213,7 @@ const CFG = {
   napMin: 14, napMax: 36, roamMin: 9, roamMax: 19, renapChance: 0.35,
   groggyFactor: 0.4, groggyTime: 1.6,
   visionFov: 130, visionBehindMul: 0.12, visionNear: 3.0,
-  biteCooldown: 2.2, recoverTime: 2.6, circleSpeed: 2.4, circleRadius: 7, dartMaxTime: 1.5
+  biteCooldown: 2.2, recoverTime: 2.6, circleSpeed: 2.6, circleRadius: 5.5, dartMaxTime: 1.5
 };
 window.CFG = CFG;
 window.__CT = {};
@@ -381,9 +381,10 @@ function moveHound(dt) {
     const ax = pos.x - player.pos.x, az = pos.z - player.pos.z;
     const al = Math.hypot(ax, az) || 1;
     const curAng = Math.atan2(ax, az);
-    const step = (CFG.circleSpeed / Math.max(3, al)) * houndAI.orbitDir * dt;
+    // stay at the distance it already is (never step outward) — it orbits in place
+    const r = Math.min(CFG.circleRadius, Math.max(2.4, al));
+    const step = (CFG.circleSpeed / Math.max(2.4, al)) * houndAI.orbitDir * dt;
     const ang = curAng + step;
-    const r = CFG.circleRadius;
     const tx = player.pos.x + Math.sin(ang) * r;
     const tz = player.pos.z + Math.cos(ang) * r;
     const dx = tx - pos.x, dz = tz - pos.z;
