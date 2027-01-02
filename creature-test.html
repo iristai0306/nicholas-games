@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Creature Test Range — Bramble Hound</title>
 <style>
-  html,body{margin:0;height:100%;background:#05070a;overflow:hidden;font-family:ui-monospace,Menlo,Consolas,monospace;color:#cfe3d2}
+  html,body{margin:0;height:100%;height:100dvh;background:#05070a;overflow:hidden;font-family:ui-monospace,Menlo,Consolas,monospace;color:#cfe3d2;-webkit-tap-highlight-color:transparent}
   #c{display:block;width:100%;height:100%}
   #hud{position:fixed;left:14px;top:14px;padding:10px 12px;background:rgba(6,12,10,.72);border:1px solid #234;border-radius:8px;font-size:12px;line-height:1.45;pointer-events:none;min-width:236px}
   #hud b{color:#8ee6a0}
@@ -16,6 +16,24 @@
   #lock{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:14px 22px;background:rgba(6,12,10,.8);border:1px solid #2a4a44;border-radius:10px;font-size:14px;cursor:pointer;text-align:center}
   #lock small{display:block;color:#7a9;font-size:11px;margin-top:6px}
   #toast{position:fixed;right:14px;top:14px;padding:8px 12px;background:rgba(6,12,10,.72);border:1px solid #234;border-radius:8px;font-size:12px;opacity:0;transition:opacity .25s}
+
+  #touch{display:none;position:fixed;inset:0;pointer-events:none;z-index:5}
+  #stick{position:absolute;left:20px;bottom:22px;width:130px;height:130px;border-radius:50%;background:rgba(10,22,18,.5);border:1px solid #2a4a44;pointer-events:auto;touch-action:none}
+  #knob{position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;background:rgba(120,220,150,.3);border:1px solid #8ee6a0;transform:translate(-50%,-50%)}
+  #lookzone{position:absolute;right:0;top:0;width:55%;height:100%;pointer-events:auto;touch-action:none}
+  .tbtn{position:absolute;pointer-events:auto;touch-action:none;background:rgba(10,22,18,.72);border:1px solid #2a4a44;color:#cfe3d2;border-radius:12px;font:600 13px ui-monospace,Menlo,monospace;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center}
+  .tbtn.on,.tbtn:active{background:rgba(50,120,80,.6);border-color:#8ee6a0}
+  #btnJump{right:18px;bottom:150px;width:72px;height:58px}
+  #btnBite{right:104px;bottom:96px;width:72px;height:58px}
+  #btnSprint{right:18px;bottom:76px;width:72px;height:58px}
+  #btnAwake{right:104px;bottom:24px;width:72px;height:58px}
+  #btnNap{right:190px;bottom:24px;width:60px;height:58px}
+  @media (pointer:coarse){
+    #help{display:none}
+    #hud{font-size:11px;min-width:0;width:198px;padding:8px 10px}
+    #meterWrap{width:186px}
+    #toast{top:auto;bottom:170px;right:50%;transform:translateX(50%)}
+  }
 </style>
 </head>
 <body>
@@ -34,6 +52,15 @@
   <kbd>Space</kbd> force awake · <kbd>N</kbd> force nap · <kbd>P</kbd> AI on/off
 </div>
 <div id="lock">click to enter the test range<small>pointer lock · ESC to release</small></div>
+<div id="touch">
+  <div id="lookzone"></div>
+  <div id="stick"><div id="knob"></div></div>
+  <div class="tbtn" id="btnJump">JUMP</div>
+  <div class="tbtn" id="btnBite">BITE</div>
+  <div class="tbtn" id="btnSprint">SPRINT</div>
+  <div class="tbtn" id="btnAwake">AWAKE</div>
+  <div class="tbtn" id="btnNap">NAP</div>
+</div>
 <div id="toast"></div>
 <script type="importmap">
 {
@@ -314,7 +341,7 @@ function updateAI(dt) {
 const keys = {};
 let locked = false;
 const lockEl = document.getElementById('lock');
-lockEl.addEventListener('click', () => canvas.requestPointerLock());
+lockEl.addEventListener('click', () => { if (!isTouch) canvas.requestPointerLock(); });
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   lockEl.style.display = locked ? 'none' : 'block';
@@ -342,18 +369,104 @@ document.addEventListener('mousemove', (e) => {
   player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
 });
 
+// ---------- touch controls (mobile)
+const isTouch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window);
+const touchMove = { x: 0, y: 0 };   // x right, y forward, length <= 1
+let touchSprint = false;
+const touchEl = document.getElementById('touch');
+const stickEl = document.getElementById('stick');
+const knobEl = document.getElementById('knob');
+
+function stickSet(dx, dy, maxR) {
+  const len = Math.min(1, Math.hypot(dx, dy) / maxR);
+  const a = Math.atan2(dy, dx);
+  touchMove.x = Math.cos(a) * len;
+  touchMove.y = -Math.sin(a) * len;      // screen up = forward
+  knobEl.style.transform = `translate(calc(-50% + ${Math.cos(a) * len * maxR}px), calc(-50% + ${Math.sin(a) * len * maxR}px))`;
+}
+function stickReset() {
+  touchMove.x = touchMove.y = 0;
+  knobEl.style.transform = 'translate(-50%,-50%)';
+}
+
+let stickId = null, stickRect = null;
+stickEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  stickId = e.pointerId;
+  stickRect = stickEl.getBoundingClientRect();
+  stickEl.setPointerCapture(stickId);
+  const cx = stickRect.left + stickRect.width / 2, cy = stickRect.top + stickRect.height / 2;
+  stickSet(e.clientX - cx, e.clientY - cy, stickRect.width / 2 - 26);
+});
+stickEl.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== stickId || !stickRect) return;
+  e.preventDefault();
+  const cx = stickRect.left + stickRect.width / 2, cy = stickRect.top + stickRect.height / 2;
+  stickSet(e.clientX - cx, e.clientY - cy, stickRect.width / 2 - 26);
+});
+function stickEnd(e) {
+  if (e.pointerId !== stickId) return;
+  stickId = null; stickReset();
+}
+stickEl.addEventListener('pointerup', stickEnd);
+stickEl.addEventListener('pointercancel', stickEnd);
+
+// look: drag anywhere on the right side of the screen
+const lookEl = document.getElementById('lookzone');
+let lookId = null, lookX = 0, lookY = 0;
+lookEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  lookId = e.pointerId; lookX = e.clientX; lookY = e.clientY;
+  lookEl.setPointerCapture(lookId);
+});
+lookEl.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== lookId) return;
+  e.preventDefault();
+  const dx = e.clientX - lookX, dy = e.clientY - lookY;
+  lookX = e.clientX; lookY = e.clientY;
+  player.yaw -= dx * 0.0055;
+  player.pitch -= dy * 0.0055;
+  player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+});
+lookEl.addEventListener('pointerup', (e) => { if (e.pointerId === lookId) lookId = null; });
+lookEl.addEventListener('pointercancel', (e) => { if (e.pointerId === lookId) lookId = null; });
+
+// buttons
+function tbtn(id, onDown, onUp) {
+  const el = document.getElementById(id);
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.classList.add('on'); onDown && onDown(); });
+  const up = (e) => { el.classList.remove('on'); onUp && onUp(); };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('pointerleave', up);
+}
+tbtn('btnSprint', () => { touchSprint = true; }, () => { touchSprint = false; });
+tbtn('btnJump', () => { play('JUMP', { once: true, restart: true }); });
+tbtn('btnBite', () => { play('BITE', { once: true, restart: true }); });
+tbtn('btnAwake', () => { houndAI.awake = 100; toast('awake forced to 100'); });
+tbtn('btnNap', () => { houndAI.awake = 0; setState('NAP'); toast('forced nap'); });
+
+if (isTouch) {
+  touchEl.style.display = 'block';
+  lockEl.style.display = 'none';
+} else {
+  touchEl.style.display = 'none';
+}
+
 function updatePlayer(dt) {
-  const speed = keys['ShiftLeft'] || keys['ShiftRight'] ? 6.5 : 3.2;
-  player.sprinting = !!(keys['ShiftLeft'] || keys['ShiftRight']);
+  const sprint = keys['ShiftLeft'] || keys['ShiftRight'] || touchSprint;
+  const speed = sprint ? 6.5 : 3.2;
+  player.sprinting = !!sprint;
   const f = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const r = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
   const move = new THREE.Vector3();
-  if (keys['KeyW']) move.add(f);
-  if (keys['KeyS']) move.sub(f);
-  if (keys['KeyD']) move.add(r);
-  if (keys['KeyA']) move.sub(r);
-  if (move.lengthSq() > 0) {
-    move.normalize().multiplyScalar(speed * dt);
+  let kx = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+  let kz = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
+  let mx = kx + touchMove.x, mz = kz + touchMove.y;
+  if (mx !== 0 || mz !== 0) {
+    move.addScaledVector(f, mz).addScaledVector(r, mx);
+    if (move.lengthSq() > 1) move.normalize();
+    move.multiplyScalar(speed * dt);
     player.pos.add(move);
     player.pos.x = Math.max(-48, Math.min(48, player.pos.x));
     player.pos.z = Math.max(-48, Math.min(48, player.pos.z));
