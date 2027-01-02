@@ -61,7 +61,7 @@
   <div>awake <b id="hAwake">0</b> / 100</div>
   <div id="meterWrap"><div id="meter"></div></div>
   <div style="color:#6f8">cycle <b id="hCycle">nap</b></div>
-  <div style="color:#9bd">stance <b id="hCrouch">standing</b></div>
+  <div style="color:#9bd">stance <b id="hCrouch">standing</b> &nbsp; sight <b id="hSight">—</b></div>
 </div>
 <div id="help">
   <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>C</kbd> crouch · <kbd>drag</kbd> look · <kbd>`</kbd> admin<br>
@@ -103,6 +103,9 @@
   <div class="row"><span>wake reset</span><input type="number" step="5" id="c_wakeReset"></div>
   <div class="row"><span>groggy mul</span><input type="number" step="0.05" id="c_groggyFactor"></div>
   <div class="row"><span>groggy time</span><input type="number" step="0.1" id="c_groggyTime"></div>
+  <div class="row"><span>vision cone °</span><input type="number" step="5" id="c_visionFov"></div>
+  <div class="row"><span>behind you mul</span><input type="number" step="0.02" id="c_visionBehindMul"></div>
+  <div class="row"><span>feel close (m)</span><input type="number" step="0.5" id="c_visionNear"></div>
   <div class="row"><span>stalk at</span><input type="number" step="5" id="c_stalkAt"></div>
   <div class="row"><span>calm below</span><input type="number" step="5" id="c_calmAt"></div>
   <div class="row"><span>dart dist</span><input type="number" step="1" id="c_dartDist"></div>
@@ -114,7 +117,7 @@
   <div class="row"><span>roam max (s)</span><input type="number" step="1" id="c_roamMax"></div>
   <div class="row"><span>re-nap chance</span><input type="number" step="0.05" id="c_renapChance"></div>
   <hr>
-  <div class="btns"><button id="aAI">AI on/off</button><button id="aAwake">awake 100</button><button id="aNap">nap</button></div>
+  <div class="btns"><button id="aAI">AI on/off</button><button id="aAwake">awake 100</button><button id="aNap">nap</button><button id="aCone">cone show</button></div>
 </div>
 <div id="toast"></div>
 <div id="err" style="display:none;position:fixed;left:50%;bottom:14px;transform:translateX(-50%);max-width:90vw;padding:8px 12px;background:#3a1414;border:1px solid #a44;border-radius:8px;color:#fbb;font:11px monospace;z-index:30"></div>
@@ -203,7 +206,8 @@ const CFG = {
   rateClose: 60, rateMid: 22, rateFar: 6, rateDrain: -6, sprintBonus: 26,
   wakeAt: 55, wakeReset: 25, stalkAt: 60, calmAt: 25, dartDist: 11, dartChance: 0.55,
   napMin: 14, napMax: 36, roamMin: 9, roamMax: 19, renapChance: 0.35,
-  groggyFactor: 0.4, groggyTime: 1.6
+  groggyFactor: 0.4, groggyTime: 1.6,
+  visionFov: 130, visionBehindMul: 0.12, visionNear: 3.0
 };
 window.CFG = CFG;
 window.__CT = {};
@@ -213,7 +217,7 @@ window.__CT = {};
     const el = document.getElementById('c_' + id);
     if (!el) continue;
     el.value = CFG[id];
-    const set = () => { const v = parseFloat(el.value); if (!isNaN(v)) CFG[id] = v; };
+    const set = () => { const v = parseFloat(el.value); if (!isNaN(v)) CFG[id] = v; if (id === 'visionFov') rebuildCone(); };
     el.addEventListener('input', set);
     el.addEventListener('change', set);
   }
@@ -222,6 +226,7 @@ window.__CT = {};
   document.getElementById('aAI').addEventListener('click', () => { houndAI.aiOn = !houndAI.aiOn; toast('AI ' + (houndAI.aiOn ? 'ON' : 'OFF')); });
   document.getElementById('aAwake').addEventListener('click', () => { houndAI.awake = 100; toast('awake 100'); });
   document.getElementById('aNap').addEventListener('click', () => { houndAI.awake = 0; setState('NAP'); toast('nap'); });
+  document.getElementById('aCone').addEventListener('click', () => { coneOn = !coneOn; ensureCone().visible = coneOn; toast('cone ' + (coneOn ? 'ON' : 'OFF')); });
 })();
 
 const ui = {
@@ -229,7 +234,7 @@ const ui = {
   dist: document.getElementById('hDist'), time: document.getElementById('hTime'),
   awake: document.getElementById('hAwake'), meter: document.getElementById('meter'),
   cycle: document.getElementById('hCycle'), toast: document.getElementById('toast'),
-  crouch: document.getElementById('hCrouch')
+  crouch: document.getElementById('hCrouch'), sight: document.getElementById('hSight')
 };
 let toastT = 0;
 function toast(t) { ui.toast.textContent = t; ui.toast.style.opacity = 1; toastT = 1.8; }
@@ -293,7 +298,7 @@ const houndAI = {
 };
 
 function houndDist() { return hound ? hound.position.distanceTo(player.pos) : 99; }
-window.__CT.player = player; window.__CT.ai = houndAI;
+window.__CT.player = player; window.__CT.ai = houndAI; window.__CT.getHound = () => hound; window.__CT.isConeOn = () => coneOn; window.__CT.inCone = () => inVisionCone();
 
 function pickRoamTarget() {
   const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 12;
@@ -379,6 +384,37 @@ function moveHound(dt) {
   hound.position.y = 0;
 }
 
+
+// ---------- vision cone: the hound only sees you inside its front arc
+let coneMesh = null, coneOn = false;
+function ensureCone() {
+  if (coneMesh) return coneMesh;
+  const half = THREE.MathUtils.degToRad(CFG.visionFov) / 2;
+  const g = new THREE.CircleGeometry(18, 32, Math.PI / 2 - half, half * 2);
+  g.rotateX(-Math.PI / 2);
+  const m = new THREE.MeshBasicMaterial({ color: 0x66ff99, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false });
+  coneMesh = new THREE.Mesh(g, m);
+  scene.add(coneMesh);
+  return coneMesh;
+}
+function rebuildCone() {
+  if (!coneMesh) return;
+  const half = THREE.MathUtils.degToRad(CFG.visionFov) / 2;
+  const g = new THREE.CircleGeometry(18, 32, Math.PI / 2 - half, half * 2);
+  g.rotateX(-Math.PI / 2);
+  coneMesh.geometry.dispose();
+  coneMesh.geometry = g;
+}
+function inVisionCone() {
+  if (!hound) return { inCone: true, ang: 0 };
+  const dx = player.pos.x - hound.position.x, dz = player.pos.z - hound.position.z;
+  const dl = Math.hypot(dx, dz) || 1;
+  const fx = Math.sin(hound.rotation.y), fz = Math.cos(hound.rotation.y);
+  const dot = (dx * fx + dz * fz) / dl;
+  const ang = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI;
+  return { inCone: ang <= CFG.visionFov / 2, ang };
+}
+
 function updateAI(dt) {
   if (!hound || !houndAI.aiOn) return;
   const dist = houndDist();
@@ -391,7 +427,17 @@ function updateAI(dt) {
   else if (dist < 12) rate = CFG.rateMid;
   else if (dist < 18) rate = CFG.rateFar;
   else rate = CFG.rateDrain;
-  if (player.sprinting && dist < 18) rate += CFG.sprintBonus;
+  // --- vision: only sees you in its front arc (or feels you up close)
+  let visMul = 1;
+  if (st !== 'NAP' && hound) {
+    const v = inVisionCone();
+    if (!v.inCone) {
+      const samedir = (dist < CFG.visionNear);
+      visMul = samedir ? (CFG.visionBehindMul + (1 - CFG.visionBehindMul) * 0.35) : CFG.visionBehindMul;
+    }
+  }
+  if (rate > 0) rate *= visMul;
+  if (player.sprinting && dist < 18) rate += CFG.sprintBonus * visMul;
   if (player.crouching && rate > 0) rate *= CFG.crouchFactor;          // crouching = quieter + smaller
   if (sleeping && (player.crouching || dist > 6) && !player.sprinting) rate = Math.min(rate, 0) - 3;
   // groggy while waking up: it does not know where you are yet
@@ -616,6 +662,14 @@ function tick() {
     ui.time.textContent = houndAI.napTimer > 0 && houndAI.state === 'NAP' ? houndAI.napTimer.toFixed(0) + 's nap' : (houndAI.state === 'ROAM' ? houndAI.roamTimer.toFixed(0) + 's roam' : '');
   }
   ui.state.textContent = houndAI.state;
+  if (coneOn && coneMesh && hound) {
+    coneMesh.position.set(hound.position.x, 0.03, hound.position.z);
+    coneMesh.rotation.y = hound.rotation.y;
+  }
+  if (hound) {
+    const v = inVisionCone();
+    ui.sight.textContent = houndAI.state === 'NAP' ? 'asleep' : (v.inCone ? 'in view' : 'behind');
+  }
   ui.awake.textContent = houndAI.awake.toFixed(0);
   ui.crouch.textContent = player.crouching ? 'crouching' : 'standing';
   crouchBtn.classList.toggle('on', player.crouching);
