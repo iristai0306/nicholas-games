@@ -111,8 +111,9 @@
   <div class="row"><span>dart dist</span><input type="number" step="1" id="c_dartDist"></div>
   <div class="row"><span>dart chance</span><input type="number" step="0.05" id="c_dartChance"></div>
   <div class="row"><span>bite cooldown (s)</span><input type="number" step="0.1" id="c_biteCooldown"></div>
-  <div class="row"><span>recover time (s)</span><input type="number" step="0.1" id="c_recoverTime"></div>
-  <div class="row"><span>retreat speed</span><input type="number" step="0.1" id="c_retreatSpeed"></div>
+  <div class="row"><span>circle time (s)</span><input type="number" step="0.1" id="c_recoverTime"></div>
+  <div class="row"><span>circle speed</span><input type="number" step="0.1" id="c_circleSpeed"></div>
+  <div class="row"><span>circle radius</span><input type="number" step="0.5" id="c_circleRadius"></div>
   <div class="row"><span>dart max time (s)</span><input type="number" step="0.1" id="c_dartMaxTime"></div>
   <hr>
   <div class="row"><span>nap min (s)</span><input type="number" step="1" id="c_napMin"></div>
@@ -212,7 +213,7 @@ const CFG = {
   napMin: 14, napMax: 36, roamMin: 9, roamMax: 19, renapChance: 0.35,
   groggyFactor: 0.4, groggyTime: 1.6,
   visionFov: 130, visionBehindMul: 0.12, visionNear: 3.0,
-  biteCooldown: 2.2, recoverTime: 1.1, retreatSpeed: 1.5, dartMaxTime: 1.5
+  biteCooldown: 2.2, recoverTime: 2.6, circleSpeed: 2.4, circleRadius: 7, dartMaxTime: 1.5
 };
 window.CFG = CFG;
 window.__CT = {};
@@ -294,7 +295,7 @@ const houndAI = {
   tick: 0,
   groggy: 0,
   dartCooldown: 0, dartTarget: new THREE.Vector3(), dartT: 0,
-  recoverT: 0, awaiting: true,
+  recoverT: 0, orbitDir: 1, awaiting: true,
   aiOn: true,
   finishedQueue: [],
   onFinished() {
@@ -347,8 +348,9 @@ function setState(s) {
   } else if (s === 'RECOVER') {
     houndAI.recoverT = CFG.recoverTime;
     houndAI.dartCooldown = Math.max(houndAI.dartCooldown, CFG.biteCooldown);
+    houndAI.orbitDir = Math.random() < 0.5 ? 1 : -1;
     play('WALK');
-    ui.cycle.textContent = 'recover';
+    ui.cycle.textContent = 'circle';
   }
 }
 
@@ -375,12 +377,23 @@ function moveHound(dt) {
   } else if (houndAI.state === 'DART') {
     target = houndAI.dartTarget; speed = CFG.dartSpeed; turnRate = 8;
   } else if (houndAI.state === 'RECOVER') {
-    // back off while keeping eyes on the player
+    // circle around the player at circleRadius instead of backing off
     const ax = pos.x - player.pos.x, az = pos.z - player.pos.z;
     const al = Math.hypot(ax, az) || 1;
-    pos.x += (ax / al) * CFG.retreatSpeed * dt;
-    pos.z += (az / al) * CFG.retreatSpeed * dt;
+    const curAng = Math.atan2(ax, az);
+    const step = (CFG.circleSpeed / Math.max(3, al)) * houndAI.orbitDir * dt;
+    const ang = curAng + step;
+    const r = CFG.circleRadius;
+    const tx = player.pos.x + Math.sin(ang) * r;
+    const tz = player.pos.z + Math.cos(ang) * r;
+    const dx = tx - pos.x, dz = tz - pos.z;
+    const dl = Math.hypot(dx, dz) || 1;
+    // move toward the orbit point, but never faster than circleSpeed
+    const sp = Math.min(CFG.circleSpeed, dl / Math.max(dt, 1e-4));
+    pos.x += (dx / dl) * sp * dt;
+    pos.z += (dz / dl) * sp * dt;
     pos.x = Math.max(-48, Math.min(48, pos.x)); pos.z = Math.max(-48, Math.min(48, pos.z));
+    // keep facing the player while circling
     const wantYaw = Math.atan2(-ax, -az);
     let dy = wantYaw - hound.rotation.y;
     while (dy > Math.PI) dy -= Math.PI * 2;
