@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creature Test Range — Bramble Hound</title>
+<style>
+  html,body{margin:0;height:100%;background:#05070a;overflow:hidden;font-family:ui-monospace,Menlo,Consolas,monospace;color:#cfe3d2}
+  #c{display:block;width:100%;height:100%}
+  #hud{position:fixed;left:14px;top:14px;padding:10px 12px;background:rgba(6,12,10,.72);border:1px solid #234;border-radius:8px;font-size:12px;line-height:1.45;pointer-events:none;min-width:236px}
+  #hud b{color:#8ee6a0}
+  #meterWrap{width:224px;height:10px;background:#122;border-radius:5px;overflow:hidden;margin-top:4px}
+  #meter{height:100%;width:0%;background:linear-gradient(90deg,#3f6,#fb3,#f44);transition:width .08s linear}
+  #help{position:fixed;left:14px;bottom:14px;padding:8px 12px;background:rgba(6,12,10,.72);border:1px solid #234;border-radius:8px;font-size:11px;line-height:1.5;pointer-events:none;color:#9ab}
+  #help kbd{background:#1a2a28;border:1px solid #2a4a44;border-radius:3px;padding:0 4px;color:#d8f5e0}
+  #lock{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:14px 22px;background:rgba(6,12,10,.8);border:1px solid #2a4a44;border-radius:10px;font-size:14px;cursor:pointer;text-align:center}
+  #lock small{display:block;color:#7a9;font-size:11px;margin-top:6px}
+  #toast{position:fixed;right:14px;top:14px;padding:8px 12px;background:rgba(6,12,10,.72);border:1px solid #234;border-radius:8px;font-size:12px;opacity:0;transition:opacity .25s}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div>state <b id="hState">—</b> &nbsp; clip <b id="hClip">—</b></div>
+  <div>dist <b id="hDist">—</b> m &nbsp; time <b id="hTime">—</b></div>
+  <div>awake <b id="hAwake">0</b> / 100</div>
+  <div id="meterWrap"><div id="meter"></div></div>
+  <div style="color:#6f8">cycle <b id="hCycle">nap</b></div>
+</div>
+<div id="help">
+  <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>mouse</kbd> look<br>
+  <kbd>1</kbd> RUN <kbd>2</kbd> TURN <kbd>3</kbd> JUMP <kbd>4</kbd> BITE<br>
+  <kbd>5</kbd> WALK <kbd>6</kbd> CURL <kbd>7</kbd> UNFURL <kbd>8</kbd> STRETCH<br>
+  <kbd>Space</kbd> force awake · <kbd>N</kbd> force nap · <kbd>P</kbd> AI on/off
+</div>
+<div id="lock">click to enter the test range<small>pointer lock · ESC to release</small></div>
+<div id="toast"></div>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.35;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070b12);
+scene.fog = new THREE.FogExp2(0x070b12, 0.022);
+
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 400);
+const player = { pos: new THREE.Vector3(0, 1.6, 11), yaw: 0, pitch: -0.13, sprinting: false };
+camera.rotation.order = 'YXZ';
+
+// ---------- lighting (moonlit night)
+scene.add(new THREE.HemisphereLight(0x9fc4ff, 0x0a1014, 1.1));
+const moon = new THREE.DirectionalLight(0xbcd6ff, 1.6);
+moon.position.set(-18, 26, 10);
+scene.add(moon);
+const warm = new THREE.PointLight(0xff9040, 18, 30, 2);
+warm.position.set(6, 3, -6);
+scene.add(warm);
+const spot = new THREE.SpotLight(0xbfe6d0, 60, 40, 0.7, 0.5, 1.2);
+spot.position.set(0, 9, 4); spot.target.position.set(0, 0, 1); scene.add(spot); scene.add(spot.target);
+
+// ---------- ground
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(200, 200, 1, 1),
+  new THREE.MeshStandardMaterial({ color: 0x16211a, roughness: 1 })
+);
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const grid = new THREE.GridHelper(200, 100, 0x2a4a3a, 0x1a2a22);
+grid.position.y = 0.01;
+scene.add(grid);
+
+// a few rocks + trees as landmarks
+function rock(x, z, s) {
+  const g = new THREE.IcosahedronGeometry(s, 0);
+  const m = new THREE.MeshStandardMaterial({ color: 0x2a2f33, roughness: 0.95, flatShading: true });
+  const o = new THREE.Mesh(g, m); o.position.set(x, s * 0.4, z); o.rotation.set(Math.random(), Math.random(), Math.random());
+  scene.add(o); return o;
+}
+function tree(x, z, h) {
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, h, 6), new THREE.MeshStandardMaterial({ color: 0x2a2118, roughness: 1 }));
+  trunk.position.set(x, h / 2, z); scene.add(trunk);
+  const top = new THREE.Mesh(new THREE.ConeGeometry(h * 0.45, h * 0.8, 7), new THREE.MeshStandardMaterial({ color: 0x16301f, roughness: 1 }));
+  top.position.set(x, h + h * 0.35, z); scene.add(top);
+}
+for (let i = 0; i < 26; i++) {
+  const a = Math.random() * Math.PI * 2, r = 10 + Math.random() * 42;
+  const x = Math.cos(a) * r, z = Math.sin(a) * r;
+  if (Math.random() < 0.45) rock(x, z, 0.5 + Math.random() * 1.3); else tree(x, z, 2.5 + Math.random() * 3);
+}
+
+// ---------- hound
+const clipNames = ['RUN', 'TURN', 'JUMP', 'BITE', 'WALK', 'CURL', 'UNFURL', 'STRETCH'];
+let hound = null, mixer = null, actions = {}, current = null;
+const HOUND_RADIUS = 16;
+let spawnHome = new THREE.Vector3(0, 0, 1);
+
+const ui = {
+  state: document.getElementById('hState'), clip: document.getElementById('hClip'),
+  dist: document.getElementById('hDist'), time: document.getElementById('hTime'),
+  awake: document.getElementById('hAwake'), meter: document.getElementById('meter'),
+  cycle: document.getElementById('hCycle'), toast: document.getElementById('toast')
+};
+let toastT = 0;
+function toast(t) { ui.toast.textContent = t; ui.toast.style.opacity = 1; toastT = 1.8; }
+
+function play(name, opts = {}) {
+  if (!actions[name]) return;
+  if (current === actions[name] && !opts.restart) return;
+  const next = actions[name];
+  next.reset();
+  next.setLoop(opts.once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+  next.clampWhenFinished = !!opts.once;
+  next.timeScale = opts.timeScale || 1;
+  next.fadeIn(0.14).play();
+  if (current && current !== next) current.fadeOut(0.16);
+  current = next;
+  ui.clip.textContent = name;
+}
+
+const loader = new GLTFLoader();
+loader.load('assets/monsters/bramblehound_anim.glb', (gltf) => {
+  hound = gltf.scene;
+  hound.traverse(o => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      if (o.material && o.material.name === 'BrambleHide') {
+        o.material = o.material.clone();
+        o.material.color.setHex(0x4b4030);
+      }
+    }
+  });
+  scene.add(hound);
+  hound.position.copy(spawnHome);
+
+  mixer = new THREE.AnimationMixer(hound);
+  for (const c of gltf.animations) actions[c.name] = mixer.clipAction(c);
+  console.log('clips:', Object.keys(actions).join(', '));
+
+  // start curled as a rock
+  houndAI.state = 'NAP';
+  houndAI.napTimer = 6 + Math.random() * 6;
+  play('CURL', { once: true, restart: true });
+  setTimeout(() => { if (houndAI.state === 'NAP') play('CURL', { once: true, restart: true }); }, 10);
+}, undefined, (err) => { console.error(err); toast('load failed: ' + err.message); });
+
+// ---------- AI state machine
+const houndAI = {
+  state: 'NAP',          // NAP UNFURL STRETCH ROAM ALERT STALK DART BITE RECOVER CURL
+  awake: 0,
+  napTimer: 8,
+  roamTimer: 0,
+  roamTarget: new THREE.Vector3(),
+  tick: 0,
+  awaiting: true,
+  aiOn: true,
+  finishedQueue: [],
+  onFinished() {
+    const fn = this.finishedQueue.shift();
+    if (fn) fn();
+  }
+};
+
+function houndDist() { return hound ? hound.position.distanceTo(player.pos) : 99; }
+
+function pickRoamTarget() {
+  const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 12;
+  houndAI.roamTarget.set(spawnHome.x + Math.cos(a) * r, 0, spawnHome.z + Math.sin(a) * r);
+}
+
+function setState(s) {
+  houndAI.state = s;
+  ui.state.textContent = s;
+  if (s === 'NAP') {
+    play('CURL', { once: true, restart: true });
+    houndAI.napTimer = 14 + Math.random() * 22;
+    ui.cycle.textContent = 'nap';
+  } else if (s === 'UNFURL') {
+    play('UNFURL', { once: true, restart: true });
+    ui.cycle.textContent = 'waking';
+  } else if (s === 'STRETCH') {
+    play('STRETCH', { once: true, restart: true });
+  } else if (s === 'ROAM') {
+    pickRoamTarget();
+    houndAI.roamTimer = 9 + Math.random() * 10;
+    play('WALK');
+    ui.cycle.textContent = 'roam';
+  } else if (s === 'STALK') {
+    play('TURN');
+    ui.cycle.textContent = 'stalk';
+  } else if (s === 'DART') {
+    play('RUN');
+  }
+}
+
+// code-driven motion: hound model faces +Z in local space
+function moveHound(dt) {
+  if (!hound) return;
+  const pos = hound.position;
+  let target = null, speed = 0, turnRate = 3;
+
+  if (houndAI.state === 'ROAM') {
+    target = houndAI.roamTarget; speed = 1.25;
+  } else if (houndAI.state === 'STALK') {
+    target = player.pos; speed = 1.6;
+    // circle-ish: aim at a point offset to the side
+    const toP = new THREE.Vector3().subVectors(player.pos, pos); toP.y = 0;
+    const d = toP.length();
+    if (d > 12) { target = player.pos; }
+    else {
+      // orbit
+      const ang = Math.atan2(pos.x - player.pos.x, pos.z - player.pos.z) + 0.9 * dt * 2;
+      target = new THREE.Vector3(player.pos.x + Math.sin(ang) * 9, 0, player.pos.z + Math.cos(ang) * 9);
+    }
+    speed = 2.6;
+  } else if (houndAI.state === 'DART') {
+    target = player.pos; speed = 6.4; turnRate = 8;
+  }
+
+  if (target) {
+    const dir = new THREE.Vector3(target.x - pos.x, 0, target.z - pos.z);
+    const dl = dir.length();
+    if (dl > 0.05) {
+      dir.divideScalar(dl);
+      const wantYaw = Math.atan2(dir.x, dir.z);
+      let dy = wantYaw - hound.rotation.y;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      hound.rotation.y += Math.max(-turnRate * dt, Math.min(turnRate * dt, dy));
+    }
+    if (houndAI.state === 'DART') {
+      if (dl < 2.2) { houndAI.tickIntoBite = true; }
+      else pos.addScaledVector(dir, speed * dt);
+    } else if (houndAI.state === 'STALK') {
+      pos.addScaledVector(dir, speed * dt);
+      pos.x = Math.max(-48, Math.min(48, pos.x)); pos.z = Math.max(-48, Math.min(48, pos.z));
+    } else {
+      // ROAM: only walk toward target when roughly facing it
+      const fwd = new THREE.Vector3(Math.sin(hound.rotation.y), 0, Math.cos(hound.rotation.y));
+      if (dl > 1.2) pos.addScaledVector(fwd, Math.min(speed, dl * 2) * dt);
+      else { pickRoamTarget(); }
+      pos.x = Math.max(-48, Math.min(48, pos.x)); pos.z = Math.max(-48, Math.min(48, pos.z));
+    }
+  }
+  hound.position.y = 0;
+}
+
+function updateAI(dt) {
+  if (!hound || !houndAI.aiOn) return;
+  const dist = houndDist();
+  const st = houndAI.state;
+
+  // --- awake meter
+  const sleeping = (st === 'NAP');
+  let rate = 0;
+  if (dist < 4.5) rate = 60;
+  else if (dist < 12) rate = 22;
+  else if (dist < 18) rate = 6;
+  else rate = -6;
+  if (player.sprinting && dist < 18) rate += 26;
+  if (sleeping && dist > 6 && !player.sprinting) rate = Math.min(rate, 0) - 3; // quiet near a sleeping one is safe
+  houndAI.awake = Math.max(0, Math.min(100, houndAI.awake + rate * dt));
+
+  // --- state logic
+  if (st === 'NAP') {
+    houndAI.napTimer -= dt;
+    if (houndAI.awake >= 55 || houndAI.napTimer <= 0) setState('UNFURL');
+  } else if (st === 'UNFURL') {
+    if (ui.clip.textContent === 'UNFURL' && current && current.time >= current.getClip().duration - 0.05) setState('STRETCH');
+  } else if (st === 'STRETCH') {
+    if (current && current.time >= current.getClip().duration - 0.05) setState('ROAM');
+  } else if (st === 'ROAM') {
+    houndAI.roamTimer -= dt;
+    if (houndAI.awake >= 60) setState('STALK');
+    else if (houndAI.roamTimer <= 0) {
+      // sometimes it just keeps roaming
+      if (Math.random() < 0.35) setState('NAP');
+      else { pickRoamTarget(); houndAI.roamTimer = 8 + Math.random() * 10; }
+    }
+  } else if (st === 'STALK') {
+    if (houndAI.awake < 25) setState('ROAM');
+    else if (dist < 11 && Math.random() < dt * 0.55) setState('DART');
+  } else if (st === 'DART') {
+    if (houndAI.tickIntoBite) {
+      houndAI.tickIntoBite = false;
+      play('BITE', { once: true, restart: true });
+      houndAI.state = 'BITE'; ui.state.textContent = 'BITE';
+      houndAI.biteHold = 0.55;
+    }
+    if (houndAI.awake < 15) setState('ROAM');
+  } else if (st === 'BITE') {
+    houndAI.biteHold -= dt;
+    if (houndAI.biteHold <= 0) { setState('STALK'); }
+  }
+}
+
+// ---------- input
+const keys = {};
+let locked = false;
+const lockEl = document.getElementById('lock');
+lockEl.addEventListener('click', () => canvas.requestPointerLock());
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === canvas;
+  lockEl.style.display = locked ? 'none' : 'block';
+});
+document.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  const k = e.code;
+  if (k === 'Digit1') play('RUN', { restart: true });
+  if (k === 'Digit2') play('TURN', { restart: true });
+  if (k === 'Digit3') play('JUMP', { once: true, restart: true });
+  if (k === 'Digit4') play('BITE', { once: true, restart: true });
+  if (k === 'Digit5') play('WALK', { restart: true });
+  if (k === 'Digit6') play('CURL', { once: true, restart: true });
+  if (k === 'Digit7') play('UNFURL', { once: true, restart: true });
+  if (k === 'Digit8') play('STRETCH', { once: true, restart: true });
+  if (k === 'Space') { houndAI.awake = 100; toast('awake forced to 100'); }
+  if (k === 'KeyN') { houndAI.awake = 0; setState('NAP'); toast('forced nap'); }
+  if (k === 'KeyP') { houndAI.aiOn = !houndAI.aiOn; toast('AI ' + (houndAI.aiOn ? 'ON' : 'OFF')); }
+});
+document.addEventListener('keyup', (e) => { keys[e.code] = false; });
+document.addEventListener('mousemove', (e) => {
+  if (!locked) return;
+  player.yaw -= e.movementX * 0.0022;
+  player.pitch -= e.movementY * 0.0022;
+  player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+});
+
+function updatePlayer(dt) {
+  const speed = keys['ShiftLeft'] || keys['ShiftRight'] ? 6.5 : 3.2;
+  player.sprinting = !!(keys['ShiftLeft'] || keys['ShiftRight']);
+  const f = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const r = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+  const move = new THREE.Vector3();
+  if (keys['KeyW']) move.add(f);
+  if (keys['KeyS']) move.sub(f);
+  if (keys['KeyD']) move.add(r);
+  if (keys['KeyA']) move.sub(r);
+  if (move.lengthSq() > 0) {
+    move.normalize().multiplyScalar(speed * dt);
+    player.pos.add(move);
+    player.pos.x = Math.max(-48, Math.min(48, player.pos.x));
+    player.pos.z = Math.max(-48, Math.min(48, player.pos.z));
+  }
+  camera.position.copy(player.pos);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+}
+
+// ---------- loop
+const clock = new THREE.Clock();
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  updatePlayer(dt);
+
+  updateAI(dt);
+  moveHound(dt);
+  if (mixer) mixer.update(dt);
+
+  // HUD
+  if (hound) {
+    ui.dist.textContent = houndDist().toFixed(1);
+    ui.time.textContent = houndAI.napTimer > 0 && houndAI.state === 'NAP' ? houndAI.napTimer.toFixed(0) + 's nap' : (houndAI.state === 'ROAM' ? houndAI.roamTimer.toFixed(0) + 's roam' : '');
+  }
+  ui.state.textContent = houndAI.state;
+  ui.awake.textContent = houndAI.awake.toFixed(0);
+  ui.meter.style.width = houndAI.awake.toFixed(0) + '%';
+  if (toastT > 0) { toastT -= dt; if (toastT <= 0) ui.toast.style.opacity = 0; }
+
+  renderer.render(scene, camera);
+}
+tick();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
